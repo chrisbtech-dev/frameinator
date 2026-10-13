@@ -1,0 +1,80 @@
+# Immich Frame (Server-Rendered) — Project Context
+
+## What this is
+A fresh **Blazor Server** photo-frame app that displays photos from an existing, self-hosted **Immich** instance via its REST API. Intended to run in **kiosk mode** on low-end or older devices (old tablets, cheap Android devices) whose browsers can't handle the official Immich web UI or the existing Immich Frame project.
+
+## Why it exists
+- The existing Immich Frame project is a fork of Immich's SvelteKit frontend: JS-heavy, doesn't render on older browsers (e.g. an old iPad).
+- Its setup was painful: hard-to-get-right configuration, and unset optional values (empty album IDs, missing weather config) caused null-reference errors instead of falling back to defaults.
+- Goal: old-browser-friendly, and easy enough to share with other people.
+
+## Key decisions
+- **Fresh project, not a fork.** Forking means inheriting SvelteKit/Immich tooling just to rip it out. Use the Frame project only as a reference for which Immich endpoints to call and in what order.
+- **Server-rendered.** Logic stays on the server. Target device is an **iPad Air 1 (iOS 12.5.7 / Safari 12)**.
+- **Frame page is static SSR with no Blazor script.** .NET 10's `blazor.web.js` uses `?.`, `??`, `||=` and class `static {}` blocks, which Safari 12 can't parse, so Interactive Server (and MudBlazor) can't run there. The frame page is `[ExcludeFromInteractiveRouting]`, and `App.razor` omits `blazor.web.js` for it. `wwwroot/frame.js` (hand-written ES5) polls `frame/next` and cross-fades two `<img>` elements; `<noscript>` meta-refresh is the fallback.
+- **Interactive Blazor only on admin pages** (setup/settings), which are used from a modern phone/PC.
+- **Projects:** `Web` (Blazor pages + `/frame/*` proxy endpoints, the only thing the browser talks to), `Api` (Immich client, pool, image streaming), `AppHost` (Aspire), `ServiceDefaults`. The API ↔ Web contract is `GET /assets/next` → `{id}` and `GET /assets/{id}/image` → bytes (currently placeholders in `Api/Program.cs`).
+- **API key stays server-side.** The browser never sees it; images are proxied through the server.
+- **Minimal required config: Immich URL + API key.** Everything else is optional with a working default.
+
+## Design principles
+- Every optional setting has a sane default. Missing config never throws.
+- Validate and coerce at the boundary: null lists become empty lists when config is read, before touching any logic.
+- No album filter → show a default pool (e.g. favorites or most recent), not an error.
+- Optional features (weather) render only when configured and never block photos.
+- Keep client CSS/JS minimal and Safari 12 safe. Frame JS is ES5 (no `let`/`const`, arrows, `fetch`, `?.`, `??`). Frame CSS avoids flex `gap`, `aspect-ratio`, `inset`, and `:is()`/`:where()`.
+
+## Immich API notes
+- Immich's API is pre-1.0 and changes between releases. **Use the OpenAPI spec from the running instance** (Swagger UI at `/api/...` or the raw spec JSON) as the source of truth, and note the Immich version.
+- Auth: `x-api-key` header with a key generated in Immich account settings.
+- Image pool: search-assets endpoint (POST, JSON body). Filters: album ID, favorites, date range. Results are paged.
+- Image bytes: thumbnail / view-asset endpoints return **binary**. Read as a stream; don't deserialize.
+
+## Division of work
+- **Backend (Christopher):** API client, image pool selection, image streaming, config validation.
+- **Frontend (possibly Claude):** first-run setup page, rotation + transitions, optional weather widget.
+
+---
+
+## Task breakdown
+
+### 1. Immich API client (backend)
+- [ ] Pull the OpenAPI spec from the running instance and note the Immich version
+- [ ] Set up `HttpClient` with the `x-api-key` header
+- [ ] Handle base URL quirks (trailing slash, http vs https on LAN)
+- [ ] Add a lightweight "test connection" call for the setup page to reuse
+
+### 2. Image pool selection (backend)
+- [ ] Query the search-assets endpoint (POST + JSON body)
+- [ ] Support optional filters: album ID, favorites, date range
+- [ ] Handle paging to build the full pool of asset IDs
+- [ ] Default behavior when no filter is given
+
+### 3. Image streaming endpoint (backend)
+- [ ] Fetch asset/thumbnail bytes from Immich as a stream
+- [ ] Choose thumbnail vs full-size based on display needs
+- [ ] Proxy through the server so the API key never reaches the client
+- [ ] Set correct content-type and caching headers
+
+### 4. Boundary validation / null safety (backend)
+- [ ] Coerce a null album list to an empty list when config is read
+- [ ] Give every optional setting a sane default; no null refs on missing config
+- [ ] Validate and normalize config before it reaches any logic
+
+### 5. First-run setup page (frontend)
+- [ ] Detect the no-config state and serve a setup form
+- [ ] Fields: Immich URL + API key
+- [ ] Test the connection live before saving
+- [ ] Write config out on success; no manual JSON/YAML editing
+
+### 6. Image rotation + transitions (frontend)
+- [x] Static frame page (no blazor.web.js), first image rendered server-side
+- [x] ES5 `frame.js` polls `frame/next` (replaces the SignalR push idea; Safari 12 can't run Blazor's script)
+- [x] Light CSS opacity cross-fade between two `<img>` elements
+- [x] Configurable interval (`Frame:IntervalSeconds`, default 30, < 5 coerced to default)
+- [ ] Server decides "next" (pool + shuffle) once the real API replaces the placeholders
+- [ ] Test on the actual iPad Air 1
+
+### 7. Optional weather widget (frontend)
+- [ ] Render only when a weather key is present
+- [ ] Degrade gracefully; its absence never blocks photos
