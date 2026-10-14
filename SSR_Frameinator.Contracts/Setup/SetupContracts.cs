@@ -9,25 +9,38 @@ namespace SSR_Frameinator.Contracts.Setup;
 /// <param name="SavedBySetup">True when the connection came from the setup page; false when it came from
 /// environment/appsettings (e.g. Aspire parameters).</param>
 /// <param name="AlbumIds">Albums currently selected for the frame. Empty means the default pool.</param>
+/// <param name="Locked">Setup has been done, so changing anything needs the setup PIN.</param>
 public sealed record SetupStatusResponse(
     bool Configured,
     string? ServerUrl,
     bool SavedBySetup,
-    IReadOnlyList<string> AlbumIds);
+    IReadOnlyList<string> AlbumIds,
+    bool Locked = false);
 
 /// <summary>Body for POST /setup/test and POST /setup/connection.</summary>
 public sealed record SetupConnectionRequest(string ServerUrl, string ApiKey);
 
 /// <summary>Result of testing (and optionally saving) a connection.</summary>
+/// <param name="SetupPin">
+/// Only on the very first successful save: the generated setup PIN, shown once so the person who set the frame
+/// up can write it down. (It's also printed in the API's logs at every start.)
+/// </param>
 public sealed record SetupTestResponse(
     bool Ok,
     string Message,
     string? Version = null,
     string? KeyName = null,
-    IReadOnlyList<string>? MissingPermissions = null)
+    IReadOnlyList<string>? MissingPermissions = null,
+    string? SetupPin = null)
 {
     public static SetupTestResponse Failed(string message) => new(false, message);
 }
+
+/// <summary>Body for POST /setup/unlock.</summary>
+public sealed record SetupUnlockRequest(string Pin);
+
+/// <summary>Result of POST /setup/unlock. Always 200; <see cref="Ok"/> says whether the PIN was right.</summary>
+public sealed record SetupUnlockResponse(bool Ok, string Message);
 
 /// <summary>One album as shown in the setup picker.</summary>
 public sealed record AlbumSummary(string Id, string Name, int AssetCount, bool Shared);

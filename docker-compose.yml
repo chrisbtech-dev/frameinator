@@ -1,0 +1,63 @@
+# Frameinator: a photo frame for Immich that runs on old tablets.
+#
+#   docker compose up -d
+#
+# Then open http://<this-server>:8080/setup on a phone or computer to connect it to Immich,
+# and http://<this-server>:8080/ on the tablet that will be the frame.
+#
+# The setup PIN (needed to change settings once set up) is shown once at the end of setup and is
+# printed in the API's log at every start:  docker compose logs api
+#
+# To build the images from source instead of pulling them:  docker compose up -d --build
+
+name: ssr-frameinator
+
+services:
+  api:
+    image: ghcr.io/chrisbtech-dev/ssr-frameinator-api:latest
+    build:
+      context: .
+      dockerfile: SSR_Frameinator.Api/Dockerfile
+    restart: unless-stopped
+    environment:
+      # Optional: choose your own setup PIN instead of the generated one.
+      # Setup__Pin: "123456"
+      #
+      # Optional: connect without the setup page (settings saved on the setup page still win).
+      # Use Immich's network address, not localhost: inside a container, localhost is the container itself.
+      # Immich__ServerUrl: "http://192.168.1.50:2283"
+      # Immich__ApiKey: "your-immich-api-key"
+      TZ: ${TZ:-UTC} # only affects log timestamps; the frame's clock uses the tablet's own time zone
+    volumes:
+      - api-data:/data
+    # No ports: only the web container talks to the API.
+
+  web:
+    image: ghcr.io/chrisbtech-dev/ssr-frameinator-web:latest
+    build:
+      context: .
+      dockerfile: SSR_Frameinator.Web/Dockerfile
+    restart: unless-stopped
+    depends_on:
+      api:
+        condition: service_healthy
+    environment:
+      services__api__http__0: http://api:8080
+      TZ: ${TZ:-UTC}
+      # Optional: require an access key for everything (the frame, its photos and /setup), for when Frameinator
+      # is reachable from outside your network. Open the frame once as https://your-host/?key=<key>; the tablet
+      # then remembers it. Use a long random value, e.g. `openssl rand -hex 16`. Empty = no key (home network).
+      Access__Key: ${FRAMEINATOR_ACCESS_KEY:-}
+      # Behind a reverse proxy that terminates HTTPS: trust its X-Forwarded-Proto/For headers.
+      ASPNETCORE_FORWARDEDHEADERS_ENABLED: "true"
+    ports:
+      # Behind a reverse proxy on the same host, set FRAMEINATOR_BIND=127.0.0.1 so only the proxy can reach it.
+      - "${FRAMEINATOR_BIND:-0.0.0.0}:${FRAMEINATOR_PORT:-8080}:8080"
+    volumes:
+      - web-data:/data
+
+volumes:
+  # Named volumes are owned by the containers' non-root user automatically. If you switch to bind mounts
+  # (e.g. ./data/api:/data), make those folders writable by uid 1654 first: sudo chown -R 1654 ./data
+  api-data:
+  web-data:

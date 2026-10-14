@@ -24,10 +24,30 @@ public static class SetupEndpoints
     {
         var setup = app.MapGroup("/setup");
 
+        // Everything that changes settings or reads Immich data needs the setup PIN once Frameinator is set up
+        // (SetupPinFilter). Only status, reading display settings, and unlocking stay open.
+        var locked = setup.MapGroup("").AddEndpointFilter<SetupPinFilter>();
+
         // Display settings don't need Immich, so they work before (or without) a connection.
         setup.MapGet("/display", (IOptionsMonitor<DisplayOptions> display) => display.CurrentValue.ToSettings());
 
-        setup.MapPut("/display", async (
+        // Checks a PIN without changing anything; the setup page then sends it as X-Setup-Pin on later calls.
+        setup.MapPost("/unlock", (SetupUnlockRequest request, SetupPinGuard guard) =>
+        {
+            if (!guard.IsLocked)
+            {
+                return new SetupUnlockResponse(true, "Setup isn't locked.");
+            }
+
+            return guard.Check(request.Pin) switch
+            {
+                PinCheck.Ok => new SetupUnlockResponse(true, "Unlocked."),
+                PinCheck.TooManyAttempts => new SetupUnlockResponse(false, "Too many wrong PINs. Wait a minute and try again."),
+                _ => new SetupUnlockResponse(false, "That PIN isn't right."),
+            };
+        });
+
+        locked.MapPut("/display", async (
             DisplaySettings request,
             SettingsStore store,
             IConfiguration configuration,
@@ -40,7 +60,7 @@ public static class SetupEndpoints
 
         // A real photo for the Display step's preview. Tries a few random photos and keeps the one with the most
         // details (a date and a location show the overlay off best). 204 = no photo; the page shows its sample.
-        setup.MapGet("/preview", async (IPhotoPool pool, PhotoFetchService photos, CancellationToken ct) =>
+        locked.MapGet("/preview", async (IPhotoPool pool, PhotoFetchService photos, CancellationToken ct) =>
         {
             var everything = DisplaySettings.Default with { ShowDate = true, ShowLocation = true, ShowDescription = true };
             DisplayPreviewResponse? best = null;
@@ -77,18 +97,19 @@ public static class SetupEndpoints
             return best is null ? Results.NoContent() : Results.Ok(best);
         });
 
-        setup.MapGet("/status", (IOptionsMonitor<ImmichOptions> options) =>
+        setup.MapGet("/status", (IOptionsMonitor<ImmichOptions> options, SetupPinGuard guard) =>
         {
             var current = options.CurrentValue;
             return new SetupStatusResponse(
                 current.IsConfigured,
                 current.IsConfigured ? current.ServerUrl : null,
                 SavedBySetup: current.ApiKeyProtected.Length > 0,
-                current.AlbumIds);
+                current.AlbumIds,
+                Locked: guard.IsLocked);
         });
 
         // Test only: nothing is saved. Always 200 unless the request itself is malformed.
-        setup.MapPost("/test", async (SetupConnectionRequest request, ImmichProbe probe, CancellationToken ct) =>
+        locked.MapPost("/test", async (SetupConnectionRequest request, ImmichProbe probe, CancellationToken ct) =>
         {
             if (!TryNormalize(request, out var serverUrl, out var apiKey, out var invalid))
             {
@@ -99,10 +120,11 @@ public static class SetupEndpoints
         });
 
         // Test again, then save. 400 (with the failed test result) if the test fails.
-        setup.MapPost("/connection", async (
+        locked.MapPost("/connection", async (
             SetupConnectionRequest request,
             ImmichProbe probe,
             SettingsStore store,
+            SetupPinGuard guard,
             IConfiguration configuration,
             CancellationToken ct) =>
         {
@@ -117,13 +139,18 @@ public static class SetupEndpoints
                 return Results.BadRequest(test);
             }
 
+            var firstSetup = !guard.IsLocked;
             await store.SaveConnectionAsync(serverUrl, apiKey, ct);
             ReloadNow(configuration);
 
-            return Results.Ok(test with { Message = $"Saved. {test.Message}" });
+            // The very first save is when setup becomes locked: hand the generated PIN to the person doing it,
+            // once, so they can write it down. (A PIN chosen via Setup__Pin is never sent back.)
+            var pin = firstSetup && !guard.IsCustom ? guard.Pin : null;
+
+            return Results.Ok(test with { Message = $"Saved. {test.Message}", SetupPin = pin });
         });
 
-        setup.MapGet("/albums", async (PhotoFetchService photos, IOptionsMonitor<ImmichOptions> options, CancellationToken ct) =>
+        locked.MapGet("/albums", async (PhotoFetchService photos, IOptionsMonitor<ImmichOptions> options, CancellationToken ct) =>
         {
             if (!options.CurrentValue.IsConfigured)
             {
@@ -144,7 +171,7 @@ public static class SetupEndpoints
             return Results.Ok(new SetupAlbumsResponse(albums, options.CurrentValue.AlbumIds));
         });
 
-        setup.MapPut("/albums", async (
+        locked.MapPut("/albums", async (
             AlbumSelectionRequest request,
             SettingsStore store,
             IOptionsMonitor<ImmichOptions> options,
@@ -184,7 +211,7 @@ public static class SetupEndpoints
         if (ping.Error is not null)
         {
             return SetupTestResponse.Failed(ping.Error.StatusCode is null
-                ? $"Couldn't reach {serverUrl}. Check the address and that Immich is running."
+                ? $"Couldn't reach {serverUrl}. Check the address and that Immich is running.{LoopbackHint(serverUrl)}"
                 : $"{serverUrl} answered with HTTP {ping.Error.StatusCode}. Is this your Immich server's address (usually port 2283)?");
         }
 
@@ -278,6 +305,14 @@ public static class SetupEndpoints
 
         return invalid is null;
     }
+
+    /// <summary>
+    /// The most common Docker mistake: "localhost" inside a container is the container itself, not the server.
+    /// </summary>
+    private static string LoopbackHint(string serverUrl) =>
+        Uri.TryCreate(serverUrl, UriKind.Absolute, out var uri) && uri.IsLoopback
+            ? " If Frameinator runs in Docker, \"localhost\" means the Frameinator container itself: use your Immich server's network address instead (e.g. http://192.168.1.50:2283)."
+            : "";
 
     /// <summary>
     /// Re-reads configuration immediately so the very next request (e.g. loading albums right after

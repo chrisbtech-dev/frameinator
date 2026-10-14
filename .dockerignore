@@ -1,0 +1,15 @@
+# Keep the Docker build context small and free of local state/secrets.
+**/bin/
+**/obj/
+**/data/
+**/.idea/
+**/.vs/
+**/*.user
+**/*.DotSettings.user
+**/http-client.private.env.json
+.git/
+.github/
+
+# Not part of the images.
+SSR_Frameinator.AppHost/
+SSR_Frameinator.Api.Tests/

@@ -8,6 +8,12 @@ using SSR_Frameinator.Api.Services;
 using SSR_Frameinator.Api.Settings;
 using SSR_Frameinator.Api.Setup;
 
+// Container HEALTHCHECK runs "dotnet SSR_Frameinator.Api.dll --healthcheck" (no curl in the runtime image).
+if (await Extensions.RunHealthCheckIfRequestedAsync(args) is { } healthExitCode)
+{
+    return healthExitCode;
+}
+
 var builder = WebApplication.CreateBuilder(args);
 
 builder.AddServiceDefaults();
@@ -52,6 +58,20 @@ builder.Services.AddOptions<ImmichOptions>()
 // Frame display settings (setup page step 3). All optional; ToSettings() clamps the interval.
 builder.Services.AddOptions<DisplayOptions>().BindConfiguration("Display");
 
+// Setup PIN: once Frameinator is configured, changing settings needs it. A PIN set via configuration
+// (env Setup__Pin) wins; otherwise a generated one is saved (encrypted) in settings.json.
+builder.Services.AddOptions<SetupOptions>()
+    .BindConfiguration("Setup")
+    .PostConfigure<SettingsStore>((options, store) =>
+    {
+        var custom = (options.Pin ?? "").Trim();
+        options.IsCustom = custom.Length > 0;
+        options.EffectivePin = options.IsCustom ? custom : store.UnprotectPin(options.PinProtected) ?? "";
+    });
+builder.Services.AddSingleton(TimeProvider.System);
+builder.Services.AddSingleton<SetupPinGuard>();
+builder.Services.AddScoped<SetupPinFilter>();
+
 // ---- Immich clients -----------------------------------------------------------------------
 // Saved-settings client: ImmichAuthHandler points it at the current server and adds the key per request.
 builder.Services.AddTransient<ImmichAuthHandler>();
@@ -77,6 +97,12 @@ builder.Services.AddHttpClient<ImmichProbe>(client => client.Timeout = TimeSpan.
 #pragma warning restore EXTEXP0001
 
 var app = builder.Build();
+
+// Make sure a setup PIN exists before the first request, and print it so whoever runs the server can find it
+// (e.g. `docker compose logs api`).
+var setupPin = app.Services.GetRequiredService<SetupPinGuard>();
+await setupPin.EnsurePinAsync();
+setupPin.LogPin();
 
 app.MapDefaultEndpoints();
 
@@ -154,9 +180,11 @@ if (app.Environment.IsDevelopment())
     });
 }
 
-app.UseHttpsRedirection();
+// No HTTPS redirection: the API is internal only (reached by the Web app over plain HTTP on the Docker network,
+// or via Aspire in development), so a redirect would do nothing but log warnings.
 
 app.MapSetupEndpoints();
 app.MapAssetEndpoints();
 
 app.Run();
+return 0;

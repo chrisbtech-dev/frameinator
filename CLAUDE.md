@@ -67,7 +67,8 @@ A fresh **Blazor Server** photo-frame app that displays photos from an existing,
 - [x] Test the connection live before saving (Save re-tests server-side)
 - [x] Write config out on success: `data/settings.json` (key encrypted with Data Protection, keys in `data/keys`)
 - [x] Step 2: album picker (`GET/PUT /setup/albums`), empty selection = default pool
-- [ ] Lock down `/setup` after first run (anyone on the LAN can currently change it)
+- [x] Lock down `/setup` after first run: setup PIN (generated, shown once, logged at every start; or `Setup__Pin`),
+      enforced by the API (`SetupPinFilter`), 5 wrong guesses = 1 minute block
 - [ ] Album cover thumbnails in the picker (needs the image proxy)
 
 ### 6. Image rotation + transitions (frontend)
@@ -87,6 +88,18 @@ A fresh **Blazor Server** photo-frame app that displays photos from an existing,
 - [x] Clock (tablet's own time zone/locale, filled by frame.js) and per-item corner placement (`FrameWidgets.razor`, shared with the setup preview)
 - [ ] Calendar widget (placeholder "Coming soon" option on the Display step; give it a corner like the clock)
 - [ ] Test on the actual iPad Air 1
+
+### 8. Docker
+- [x] Dockerfile per app (repo-root context, `$BUILDPLATFORM` cross-compile for amd64 + arm64, non-root, `/data`)
+- [x] `docker-compose.yml`: only `web` publishes a port; `api` internal; named volumes `api-data`, `web-data`
+- [x] Health checks without curl: `dotnet App.dll --healthcheck` (ServiceDefaults); `/health` mapped in all environments
+- [x] GHCR workflow (`.github/workflows/docker.yml`) on `v*.*.*` tags; images stay private (VM pulls with a
+      classic token that only has `read:packages`)
+- [x] Optional access key for exposing via a reverse proxy (Nginx Proxy Manager planned): `Access__Key` /
+      `FRAMEINATOR_ACCESS_KEY`, `AccessKeyMiddleware` in Web. `?key=` once, then an HttpOnly cookie; the key stays
+      in the URL so iOS home-screen links keep working. `/health` and static CSS/JS are exempt.
+- Gotcha: Web needs `<RequiresAspNetWebAssets>true</RequiresAspNetWebAssets>` or the csproj-only Docker
+  restore drops `_framework/blazor.web.js` (setup page stuck on "Loading...")
 
 ### 7. Optional weather widget (frontend)
 - [ ] Render only when a weather key is present

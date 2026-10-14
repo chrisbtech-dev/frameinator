@@ -16,6 +16,7 @@ public sealed class SettingsStore(string path, IDataProtectionProvider dataProte
     private static readonly JsonSerializerOptions WriteOptions = new() { WriteIndented = true };
 
     private readonly IDataProtector _protector = dataProtection.CreateProtector("SSR_Frameinator.Immich.ApiKey.v1");
+    private readonly IDataProtector _pinProtector = dataProtection.CreateProtector("SSR_Frameinator.Setup.Pin.v1");
     private readonly SemaphoreSlim _lock = new(1, 1);
 
     public string Path => path;
@@ -62,8 +63,20 @@ public sealed class SettingsStore(string path, IDataProtectionProvider dataProte
         }, cancellationToken);
     }
 
+    /// <summary>Saves the generated setup PIN (encrypted). A PIN set via configuration is never written here.</summary>
+    public Task SaveSetupPinAsync(string pin, CancellationToken cancellationToken = default) =>
+        UpdateSectionAsync("Setup", section =>
+        {
+            section["PinProtected"] = _pinProtector.Protect(pin);
+        }, cancellationToken);
+
     /// <summary>Decrypts a saved key. Returns null instead of throwing if it can't (e.g. data/keys was lost).</summary>
-    public string? Unprotect(string? protectedValue)
+    public string? Unprotect(string? protectedValue) => TryUnprotect(_protector, protectedValue);
+
+    /// <summary>Decrypts the saved setup PIN; null if there isn't one or it can't be decrypted.</summary>
+    public string? UnprotectPin(string? protectedValue) => TryUnprotect(_pinProtector, protectedValue);
+
+    private static string? TryUnprotect(IDataProtector protector, string? protectedValue)
     {
         if (string.IsNullOrWhiteSpace(protectedValue))
         {
@@ -72,7 +85,7 @@ public sealed class SettingsStore(string path, IDataProtectionProvider dataProte
 
         try
         {
-            return _protector.Unprotect(protectedValue);
+            return protector.Unprotect(protectedValue);
         }
         catch (CryptographicException)
         {

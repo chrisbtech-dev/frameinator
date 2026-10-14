@@ -39,6 +39,37 @@ public sealed class ApiClient(HttpClient http, ILogger<ApiClient> logger)
 
     // ---- Setup --------------------------------------------------------------------------------
 
+    /// <summary>
+    /// Sends the setup PIN with every later setup call made through this client. A typed HttpClient instance
+    /// belongs to the component that injected it, so the PIN only lives as long as that setup page.
+    /// </summary>
+    public void UsePin(string pin)
+    {
+        http.DefaultRequestHeaders.Remove("X-Setup-Pin");
+        http.DefaultRequestHeaders.Add("X-Setup-Pin", pin.Trim());
+    }
+
+    /// <summary>Checks a setup PIN.</summary>
+    public async Task<SetupUnlockResponse> UnlockAsync(string pin, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            using var response = await http.PostAsJsonAsync("/setup/unlock", new SetupUnlockRequest(pin), cancellationToken);
+            if (!response.IsSuccessStatusCode)
+            {
+                return new SetupUnlockResponse(false, await ReadErrorAsync(response, cancellationToken));
+            }
+
+            return await response.Content.ReadFromJsonAsync<SetupUnlockResponse>(cancellationToken)
+                ?? new SetupUnlockResponse(false, "The API returned an empty response.");
+        }
+        catch (Exception ex) when (IsTransportFailure(ex))
+        {
+            logger.LogWarning(ex, "Could not check the setup PIN");
+            return new SetupUnlockResponse(false, Unreachable);
+        }
+    }
+
     /// <summary>Current setup state, or null if the API can't be reached.</summary>
     public async Task<SetupStatusResponse?> GetSetupStatusAsync(CancellationToken cancellationToken = default)
     {

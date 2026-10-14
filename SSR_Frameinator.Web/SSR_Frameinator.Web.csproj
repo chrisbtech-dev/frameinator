@@ -10,6 +10,10 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <BlazorDisableThrowNavigationException>true</BlazorDisableThrowNavigationException>
+    <!-- In .NET 10, _framework/blazor.web.js ships as static web assets from a package the SDK only adds when it
+         sees Razor files at restore time. The Dockerfile restores from the .csproj alone (for layer caching),
+         which silently dropped blazor.web.js from the image (setup page stuck on "Loading..."). Opt in explicitly. -->
+    <RequiresAspNetWebAssets>true</RequiresAspNetWebAssets>
   </PropertyGroup>
 
 </Project>

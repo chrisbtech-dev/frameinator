@@ -27,6 +27,59 @@
     letter-spacing: 0.1px;
 }
 
+/* Setup PIN: the lock screen and the one-time "here's your PIN" banner. */
+
+.pin-form {
+    display: flex;
+    gap: 0.6rem;
+}
+
+    .pin-form input {
+        width: 9rem;
+        box-sizing: border-box;
+        padding: 0.625rem 1rem;
+        border: none;
+        border-radius: 0.5rem;
+        background: var(--input-bg);
+        box-shadow: 0 0 0 1px var(--input-ring);
+        color: var(--fg);
+        font-size: 1.1rem;
+        letter-spacing: 0.2em;
+    }
+
+        .pin-form input:focus {
+            outline: none;
+            box-shadow: 0 0 0 1px var(--primary);
+        }
+
+.pin-banner {
+    border-color: var(--primary);
+}
+
+    .pin-banner p {
+        margin: 0 0 1rem;
+        color: var(--muted);
+    }
+
+.pin {
+    margin-left: 0.4rem;
+    padding: 0.1rem 0.6rem;
+    border-radius: 0.5rem;
+    background: rgba(172, 203, 250, 0.15);
+    color: var(--primary);
+    font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+    letter-spacing: 0.15em;
+}
+
+.visually-hidden {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+}
+
 h1 {
     margin: 0 0 1.5rem;
     font-size: 1.75rem;
@@ -275,6 +328,13 @@ button {
 
 .frame-link {
     margin: 1.25rem 0 0;
+}
+
+.frame-url {
+    display: inline-block;
+    margin-top: 0.35rem;
+    word-break: break-all;
+    user-select: all; /* one tap/click selects the whole link for copying */
 }
 
     .frame-link a {

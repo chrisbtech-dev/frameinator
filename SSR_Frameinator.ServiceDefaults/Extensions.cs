@@ -111,20 +111,46 @@ public static class Extensions
 
     public static WebApplication MapDefaultEndpoints(this WebApplication app)
     {
-        // Adding health checks endpoints to applications in non-development environments has security implications.
-        // See https://aka.ms/aspire/healthchecks for details before enabling these endpoints in non-development environments.
-        if (app.Environment.IsDevelopment())
-        {
-            // All health checks must pass for app to be considered ready to accept traffic after starting
-            app.MapHealthChecks(HealthEndpointPath);
+        // Mapped in every environment: Docker/compose health checks need them in production.
+        // (See https://aka.ms/aspire/healthchecks.) They only report "Healthy"/"Unhealthy" with no details,
+        // and the only check registered is the trivial "self" liveness check, so nothing sensitive is exposed.
 
-            // Only health checks tagged with the "live" tag must pass for app to be considered alive
-            app.MapHealthChecks(AlivenessEndpointPath, new HealthCheckOptions
-            {
-                Predicate = r => r.Tags.Contains("live")
-            });
-        }
+        // All health checks must pass for app to be considered ready to accept traffic after starting
+        app.MapHealthChecks(HealthEndpointPath);
+
+        // Only health checks tagged with the "live" tag must pass for app to be considered alive
+        app.MapHealthChecks(AlivenessEndpointPath, new HealthCheckOptions
+        {
+            Predicate = r => r.Tags.Contains("live")
+        });
 
         return app;
+    }
+
+    /// <summary>
+    /// Container health check without curl/wget (the ASP.NET runtime images don't ship them): when started as
+    /// <c>dotnet App.dll --healthcheck</c>, request this app's own /health and return the process exit code
+    /// (0 = healthy). Returns null when the flag isn't present, so the app should start normally.
+    /// </summary>
+    public static async Task<int?> RunHealthCheckIfRequestedAsync(string[] args)
+    {
+        if (!args.Contains("--healthcheck", StringComparer.OrdinalIgnoreCase))
+        {
+            return null;
+        }
+
+        // ASPNETCORE_HTTP_PORTS is how the official images set the port ("8080", possibly "8080;8081").
+        var port = (Environment.GetEnvironmentVariable("ASPNETCORE_HTTP_PORTS") ?? "8080").Split(';', ',')[0].Trim();
+
+        try
+        {
+            using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(5) };
+            using var response = await http.GetAsync($"http://127.0.0.1:{port}{HealthEndpointPath}");
+            return response.IsSuccessStatusCode ? 0 : 1;
+        }
+        catch (Exception)
+        {
+            return 1;
+        }
     }
 }
