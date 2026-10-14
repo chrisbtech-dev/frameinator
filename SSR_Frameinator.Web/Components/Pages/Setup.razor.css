@@ -286,3 +286,205 @@ button {
         .frame-link a:hover {
             text-decoration: underline;
         }
+
+/* Display step: live preview. Reuses the frame's layers and styles from app.css (.frame-bg, .frame-img,
+   the .kb-* zoom keyframes, and FrameWidgets' corners/clock/info), scaled down to fit a small screen.
+   The zoom loops back and forth here instead of running once per photo. */
+
+.preview {
+    margin: 0 0 1.25rem;
+}
+
+.preview-screen {
+    position: relative;
+    overflow: hidden;
+    aspect-ratio: 16 / 10;
+    border: 1px solid var(--border);
+    border-radius: 0.75rem;
+    background: #000;
+}
+
+    .preview-screen.blur .frame-bg {
+        display: block;
+    }
+
+/* Like the frame: this wrapper moves, the <img> inside just fills it. */
+.preview-motion {
+    position: absolute;
+    inset: 0;
+    animation-timing-function: ease-in-out;
+    animation-iteration-count: infinite;
+    animation-direction: alternate;
+    will-change: transform;
+}
+
+/* FrameWidgets is a child component, so its markup needs ::deep to be resized for the small preview.
+   Text sizes aren't set here: FrameWidgets applies them inline (the size sliders x its Scale parameter). */
+.preview-screen ::deep .frame-corner {
+    max-width: 70%;
+    padding: 0.6rem 0.8rem;
+}
+
+    .preview-screen ::deep .frame-corner > div + div {
+        margin-top: 0.5rem;
+    }
+
+.preview-screen ::deep .frame-clock-date {
+    margin-top: 0.15rem;
+}
+
+.preview-caption {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    margin-top: 0.5rem;
+    font-size: 0.85rem;
+}
+
+/* Option groups */
+
+.options {
+    margin: 0 0 1.25rem;
+    padding: 0;
+    border: none;
+}
+
+    .options legend {
+        margin-bottom: 0.5rem;
+        padding: 0;
+        font-weight: 500;
+        color: #d1d5dc;
+    }
+
+.option {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    margin: 0;
+    padding: 0.45rem 0;
+    font-weight: normal;
+    color: var(--fg);
+    cursor: pointer;
+}
+
+    .option input {
+        width: 1.15rem;
+        height: 1.15rem;
+        margin: 0;
+        flex-shrink: 0;
+        accent-color: var(--primary);
+    }
+
+    .option.disabled {
+        color: var(--muted);
+        cursor: not-allowed;
+    }
+
+.badge {
+    margin-left: 0.4rem;
+    padding: 0.1rem 0.5rem;
+    border-radius: 9999px;
+    background: rgba(172, 203, 250, 0.15);
+    color: var(--primary);
+    font-size: 0.75rem;
+    font-weight: 500;
+}
+
+.size-pick {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    margin: 0.35rem 0 0.25rem;
+}
+
+    .size-pick label {
+        display: inline;
+        min-width: 5.5rem;
+        margin: 0;
+        font-weight: normal;
+        color: var(--muted);
+    }
+
+    .size-pick input[type=range] {
+        flex: 1;
+        max-width: 14rem;
+        accent-color: var(--primary);
+    }
+
+        .size-pick input[type=range]:disabled {
+            opacity: 0.5;
+        }
+
+.size-value {
+    min-width: 3rem;
+    color: var(--fg);
+    font-variant-numeric: tabular-nums;
+}
+
+.corner-pick {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    margin: 0.35rem 0 0.25rem;
+}
+
+    .corner-pick label {
+        display: inline;
+        min-width: 5.5rem;
+        margin: 0;
+        font-weight: normal;
+        color: var(--muted);
+    }
+
+    .corner-pick select {
+        padding: 0.45rem 0.75rem;
+        border: none;
+        border-radius: 0.5rem;
+        background: var(--input-bg);
+        box-shadow: 0 0 0 1px var(--input-ring);
+        color: var(--fg);
+        font: inherit;
+        font-size: 0.95rem;
+    }
+
+        .corner-pick select:focus {
+            outline: none;
+            box-shadow: 0 0 0 1px var(--primary);
+        }
+
+        .corner-pick select:disabled {
+            opacity: 0.5;
+        }
+
+.interval {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    margin-top: 0.5rem;
+}
+
+    .interval label {
+        display: inline;
+        margin: 0;
+        font-weight: normal;
+        color: var(--fg);
+    }
+
+    .interval input {
+        width: 6rem;
+        box-sizing: border-box;
+        padding: 0.5rem 0.75rem;
+        border: none;
+        border-radius: 0.5rem;
+        background: var(--input-bg);
+        box-shadow: 0 0 0 1px var(--input-ring);
+        color: var(--fg);
+        font-size: 1rem;
+    }
+
+        .interval input:focus {
+            outline: none;
+            box-shadow: 0 0 0 1px var(--primary);
+        }

@@ -1,5 +1,6 @@
 @page "/setup"
 @rendermode InteractiveServer
+@using System.Globalization
 @inject ApiClient Api
 
 @* Admin page: used from a modern phone/PC, so Interactive Server is fine here
@@ -168,15 +169,149 @@
                         <p class="result @(_albumsResult.Value.Ok ? "ok" : "error")" role="status">@_albumsResult.Value.Message</p>
                     }
                 }
+            </section>
 
-                <p class="frame-link"><a href="/">Open the frame →</a></p>
+            <section class="card">
+                <h2><span class="step">3</span> Display</h2>
+
+                @if (_displayModel is null)
+                {
+                    <p class="result error" role="alert">Couldn't load the display settings.</p>
+                    <button type="button" class="secondary" @onclick="LoadDisplayAsync">Try again</button>
+                }
+                else
+                {
+                    var previewSettings = _displayModel.ToSettings();
+
+                    @* Live preview: the same slide layers, zoom classes and corner overlay (FrameWidgets) as the frame,
+                       driven by the unsaved settings. *@
+                    <div class="preview">
+                        <div class="preview-screen@(previewSettings.BlurBackground ? " blur" : "")">
+                            <img class="frame-bg" src="@PreviewSrc" alt="" aria-hidden="true" />
+                            <div class="preview-motion @PreviewMotionClass" style="@PreviewMotionStyle">
+                                <img class="frame-img" src="@PreviewSrc" alt="Preview of the frame" />
+                            </div>
+                            <FrameWidgets Display="previewSettings" Info="PreviewInfo" Scale="PreviewTextScale"
+                                          ClockTime="@PreviewClock.Time" ClockDate="@PreviewClock.Date" />
+                        </div>
+                        <div class="preview-caption">
+                            <span class="muted">@(_previewIsSample ? "Sample photo (none of yours loaded yet)" : "One of your photos")</span>
+                            <button type="button" class="link" disabled="@_previewLoading" @onclick="LoadPreviewAsync">
+                                @(_previewLoading ? "Loading…" : "Try another photo")
+                            </button>
+                        </div>
+                    </div>
+
+                    <fieldset class="options">
+                        <legend>Show over each photo</legend>
+                        <label class="option">
+                            <input type="checkbox" @bind="_displayModel.ShowDate" @bind:after="DisplayEdited" />
+                            <span>Date taken</span>
+                        </label>
+                        <label class="option">
+                            <input type="checkbox" @bind="_displayModel.ShowLocation" @bind:after="DisplayEdited" />
+                            <span>Location</span>
+                        </label>
+                        <label class="option">
+                            <input type="checkbox" @bind="_displayModel.ShowDescription" @bind:after="DisplayEdited" />
+                            <span>Description</span>
+                        </label>
+                        <div class="size-pick">
+                            <label for="info-size">Text size</label>
+                            <input id="info-size" type="range" min="@DisplaySettings.MinTextSize" max="@DisplaySettings.MaxTextSize" step="10"
+                                   @bind="_displayModel.InfoTextSize" @bind:event="oninput" @bind:after="DisplayEdited" />
+                            <span class="size-value">@_displayModel.InfoTextSize%</span>
+                        </div>
+                        <div class="corner-pick">
+                            <label for="info-corner">Position</label>
+                            <select id="info-corner" @bind="_displayModel.InfoCorner" @bind:after="DisplayEdited">
+                                @foreach (var (corner, label) in DisplayModel.CornerOptions)
+                                {
+                                    <option value="@corner">@label</option>
+                                }
+                            </select>
+                        </div>
+                    </fieldset>
+
+                    <fieldset class="options">
+                        <legend>Clock</legend>
+                        <label class="option">
+                            <input type="checkbox" @bind="_displayModel.ShowClock" @bind:after="DisplayEdited" />
+                            <span>Show the current time and date <span class="muted">(in the frame's own time zone)</span></span>
+                        </label>
+                        <div class="size-pick">
+                            <label for="clock-time-size">Time size</label>
+                            <input id="clock-time-size" type="range" min="@DisplaySettings.MinTextSize" max="@DisplaySettings.MaxTextSize" step="10"
+                                   disabled="@(!_displayModel.ShowClock)"
+                                   @bind="_displayModel.ClockTimeSize" @bind:event="oninput" @bind:after="DisplayEdited" />
+                            <span class="size-value">@_displayModel.ClockTimeSize%</span>
+                        </div>
+                        <div class="size-pick">
+                            <label for="clock-date-size">Date size</label>
+                            <input id="clock-date-size" type="range" min="@DisplaySettings.MinTextSize" max="@DisplaySettings.MaxTextSize" step="10"
+                                   disabled="@(!_displayModel.ShowClock)"
+                                   @bind="_displayModel.ClockDateSize" @bind:event="oninput" @bind:after="DisplayEdited" />
+                            <span class="size-value">@_displayModel.ClockDateSize%</span>
+                        </div>
+                        <div class="corner-pick">
+                            <label for="clock-corner">Position</label>
+                            <select id="clock-corner" @bind="_displayModel.ClockCorner" @bind:after="DisplayEdited" disabled="@(!_displayModel.ShowClock)">
+                                @foreach (var (corner, label) in DisplayModel.CornerOptions)
+                                {
+                                    <option value="@corner">@label</option>
+                                }
+                            </select>
+                        </div>
+                        <label class="option disabled">
+                            <input type="checkbox" disabled />
+                            <span>Calendar <span class="badge">Coming soon</span></span>
+                        </label>
+                    </fieldset>
+
+                    <fieldset class="options">
+                        <legend>Look and timing</legend>
+                        <label class="option">
+                            <input type="checkbox" @bind="_displayModel.MotionEffect" @bind:after="DisplayEdited" />
+                            <span>Slow zoom and pan</span>
+                        </label>
+                        <label class="option">
+                            <input type="checkbox" @bind="_displayModel.BlurBackground" @bind:after="DisplayEdited" />
+                            <span>Blurred background behind photos that don't fill the screen</span>
+                        </label>
+                        <div class="interval">
+                            <label for="interval">Seconds per photo</label>
+                            <input id="interval" type="number" min="@DisplaySettings.MinIntervalSeconds" max="@DisplaySettings.MaxIntervalSeconds"
+                                   @bind="_displayModel.IntervalSeconds" @bind:after="DisplayEdited" />
+                        </div>
+                    </fieldset>
+
+                    <div class="actions">
+                        <button type="button" class="primary" disabled="@(IsBusy || !DisplayDirty)" @onclick="SaveDisplayAsync">
+                            @(_busyAction == BusyAction.SavingDisplay ? "Saving…" : "Save display")
+                        </button>
+                    </div>
+
+                    @if (_displayResult is not null)
+                    {
+                        <p class="result @(_displayResult.Value.Ok ? "ok" : "error")" role="status">@_displayResult.Value.Message</p>
+                    }
+
+                    <p class="hint">
+                        On the frame: tap or click the left side for the previous photo, the right side for the next,
+                        and the middle to pause. With a mouse, hovering shows the buttons.
+                    </p>
+                }
+
+                @* data-enhance-nav="false": the frame must be a real page load. Blazor's enhanced navigation would
+                   patch it into this page instead, and the frame's script (frame.js) would never run. *@
+                <p class="frame-link"><a href="/" data-enhance-nav="false">Open the frame →</a></p>
             </section>
         }
     }
 </main>
 
 @code {
-    private enum BusyAction { None, Testing, SavingConnection, SavingAlbums }
+    private enum BusyAction { None, Testing, SavingConnection, SavingAlbums, SavingDisplay }
 
     private SetupModel _model = new();
     private EditContext _editContext = default!;
@@ -201,8 +336,51 @@
     private int _removedAlbumCount;
     private (bool Ok, string Message)? _albumsResult;
 
+    private DisplaySettings? _savedDisplay;
+    private DisplayModel? _displayModel;
+    private (bool Ok, string Message)? _displayResult;
+
+    // Preview: a real photo (all of its details; the toggles filter them) or the bundled sample.
+    private string? _previewAssetId;
+    private AssetDetails _previewDetails = SamplePreview.Details;
+    private bool _previewIsSample = true;
+    private bool _previewLoading;
+    private string _previewVariant = "in-left";
+
+    // The same zoom/pan variants frame.js picks from (.kb-* in app.css).
+    private static readonly string[] MotionVariants =
+        ["in-left", "in-right", "in-up", "in-down", "out-left", "out-right", "out-up", "out-down"];
+
     private bool CanSaveConnection =>
         _connectionResult is { Ok: true } && _testedValues == CurrentValues();
+
+    private bool DisplayDirty => _displayModel is not null && _displayModel.ToSettings() != _savedDisplay;
+
+    private string PreviewSrc => _previewAssetId is null ? SamplePreview.ImagePath : FrameEndpoints.ImagePath(_previewAssetId);
+
+    private FrameInfo? PreviewInfo =>
+        _displayModel is null ? null : FrameInfo.From(_displayModel.Filter(_previewDetails), CultureInfo.CurrentCulture);
+
+    private string PreviewMotionClass => _displayModel is { MotionEffect: true } ? $"kb-{_previewVariant}" : "";
+
+    // The preview screen is roughly 0.45x a typical frame's width, so text is scaled to match.
+    private const double PreviewTextScale = 0.45;
+
+    // The preview's clock is the server's current time; on the frame, frame.js uses the tablet's own clock.
+    private static (string Time, string Date) PreviewClock
+    {
+        get
+        {
+            var culture = CultureInfo.CurrentCulture;
+            var now = DateTime.Now;
+            return (now.ToString("t", culture),
+                $"{now.ToString("dddd", culture)}, {now.ToString(culture.DateTimeFormat.MonthDayPattern, culture)}");
+        }
+    }
+
+    // Same duration as on the frame (interval + the fade-in), so the preview moves at the real speed.
+    private string PreviewMotionStyle =>
+        _displayModel is { MotionEffect: true } ? $"animation-duration: {DisplaySettings.ClampInterval(_displayModel.IntervalSeconds) + 1.5}s" : "";
 
     protected override async Task OnInitializedAsync()
     {
@@ -222,7 +400,63 @@
         _editingConnection = _status is { Configured: false };
         if (_status is { Configured: true })
         {
-            await LoadAlbumsAsync();
+            await Task.WhenAll(LoadAlbumsAsync(), LoadDisplayAsync(), LoadPreviewAsync());
+        }
+    }
+
+    // ---- Step 3: display ------------------------------------------------------------------------
+
+    private async Task LoadDisplayAsync()
+    {
+        _savedDisplay = await Api.GetDisplayAsync();
+        _displayModel = _savedDisplay is null ? null : DisplayModel.From(_savedDisplay);
+        _displayResult = null;
+    }
+
+    private async Task LoadPreviewAsync()
+    {
+        _previewLoading = true;
+        try
+        {
+            var preview = await Api.GetDisplayPreviewAsync();
+            _previewAssetId = preview?.AssetId;
+            _previewDetails = preview?.Details ?? SamplePreview.Details;
+            _previewIsSample = preview is null;
+            _previewVariant = MotionVariants[Random.Shared.Next(MotionVariants.Length)];
+        }
+        finally
+        {
+            _previewLoading = false;
+        }
+    }
+
+    private void DisplayEdited() => _displayResult = null;
+
+    private async Task SaveDisplayAsync()
+    {
+        if (_displayModel is null)
+        {
+            return;
+        }
+
+        _busyAction = BusyAction.SavingDisplay;
+        try
+        {
+            var settings = _displayModel.ToSettings();
+            var error = await Api.SaveDisplayAsync(settings);
+            if (error is not null)
+            {
+                _displayResult = (false, error);
+                return;
+            }
+
+            _savedDisplay = settings;
+            _displayModel = DisplayModel.From(settings); // shows the interval as clamped
+            _displayResult = (true, "Saved. Frames switch to these settings with their next photo.");
+        }
+        finally
+        {
+            _busyAction = BusyAction.None;
         }
     }
 
@@ -360,6 +594,8 @@
             _albumsResult = (true, _selected.Count == 0
                 ? "Saved. The frame will use the default photo pool."
                 : $"Saved. The frame will show photos from {_selected.Count} {(_selected.Count == 1 ? "album" : "albums")}.");
+
+            await LoadPreviewAsync(); // preview a photo from the new selection
         }
         finally
         {

@@ -10,6 +10,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "SSR_Frameinator.Api", "SSR_
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "SSR_Frameinator.Contracts", "SSR_Frameinator.Contracts\SSR_Frameinator.Contracts.csproj", "{EA6506AE-E43D-4FE0-8BF8-43494AFF95DF}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "SSR_Frameinator.Api.Tests", "SSR_Frameinator.Api.Tests\SSR_Frameinator.Api.Tests.csproj", "{5DEE36B8-EA29-4299-A78B-A9AAF055E6BF}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -80,6 +82,18 @@ Global
 		{EA6506AE-E43D-4FE0-8BF8-43494AFF95DF}.Release|x64.Build.0 = Release|Any CPU
 		{EA6506AE-E43D-4FE0-8BF8-43494AFF95DF}.Release|x86.ActiveCfg = Release|Any CPU
 		{EA6506AE-E43D-4FE0-8BF8-43494AFF95DF}.Release|x86.Build.0 = Release|Any CPU
+		{5DEE36B8-EA29-4299-A78B-A9AAF055E6BF}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{5DEE36B8-EA29-4299-A78B-A9AAF055E6BF}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{5DEE36B8-EA29-4299-A78B-A9AAF055E6BF}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{5DEE36B8-EA29-4299-A78B-A9AAF055E6BF}.Debug|x64.Build.0 = Debug|Any CPU
+		{5DEE36B8-EA29-4299-A78B-A9AAF055E6BF}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{5DEE36B8-EA29-4299-A78B-A9AAF055E6BF}.Debug|x86.Build.0 = Debug|Any CPU
+		{5DEE36B8-EA29-4299-A78B-A9AAF055E6BF}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{5DEE36B8-EA29-4299-A78B-A9AAF055E6BF}.Release|Any CPU.Build.0 = Release|Any CPU
+		{5DEE36B8-EA29-4299-A78B-A9AAF055E6BF}.Release|x64.ActiveCfg = Release|Any CPU
+		{5DEE36B8-EA29-4299-A78B-A9AAF055E6BF}.Release|x64.Build.0 = Release|Any CPU
+		{5DEE36B8-EA29-4299-A78B-A9AAF055E6BF}.Release|x86.ActiveCfg = Release|Any CPU
+		{5DEE36B8-EA29-4299-A78B-A9AAF055E6BF}.Release|x86.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE

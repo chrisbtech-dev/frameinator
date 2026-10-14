@@ -1,9 +1,12 @@
 using System.Net;
 using System.Text.Json;
 using Microsoft.Extensions.Options;
+using SSR_Frameinator.Api.Assets;
+using SSR_Frameinator.Api.Display;
 using SSR_Frameinator.Api.Immich;
 using SSR_Frameinator.Api.Services;
 using SSR_Frameinator.Api.Settings;
+using SSR_Frameinator.Contracts.Frame;
 using SSR_Frameinator.Contracts.Setup;
 
 namespace SSR_Frameinator.Api.Setup;
@@ -15,10 +18,64 @@ namespace SSR_Frameinator.Api.Setup;
 public static class SetupEndpoints
 {
     private const int MaxAlbums = 200;
+    private const int PreviewAttempts = 5;
 
     public static IEndpointRouteBuilder MapSetupEndpoints(this IEndpointRouteBuilder app)
     {
         var setup = app.MapGroup("/setup");
+
+        // Display settings don't need Immich, so they work before (or without) a connection.
+        setup.MapGet("/display", (IOptionsMonitor<DisplayOptions> display) => display.CurrentValue.ToSettings());
+
+        setup.MapPut("/display", async (
+            DisplaySettings request,
+            SettingsStore store,
+            IConfiguration configuration,
+            CancellationToken ct) =>
+        {
+            await store.SaveDisplayAsync(request, ct); // interval and text sizes are clamped on save
+            ReloadNow(configuration);
+            return Results.NoContent();
+        });
+
+        // A real photo for the Display step's preview. Tries a few random photos and keeps the one with the most
+        // details (a date and a location show the overlay off best). 204 = no photo; the page shows its sample.
+        setup.MapGet("/preview", async (IPhotoPool pool, PhotoFetchService photos, CancellationToken ct) =>
+        {
+            var everything = DisplaySettings.Default with { ShowDate = true, ShowLocation = true, ShowDescription = true };
+            DisplayPreviewResponse? best = null;
+            var bestScore = -1;
+
+            for (var attempt = 0; attempt < PreviewAttempts; attempt++)
+            {
+                if (await pool.SampleAsync(ct) is not { } id)
+                {
+                    break;
+                }
+
+                var asset = await photos.GetAssetAsync(id, ct);
+                var details = asset is { Success: true, Data: not null }
+                    ? AssetDetailsMapper.Map(asset.Data, everything)
+                    : new AssetDetails(null, null, null);
+
+                var score = (details.TakenOn is null ? 0 : 1)
+                    + (details.Location is null ? 0 : 2)
+                    + (details.Description is null ? 0 : 1);
+
+                if (score > bestScore)
+                {
+                    best = new DisplayPreviewResponse(id, details);
+                    bestScore = score;
+                }
+
+                if (score >= 3) // has a date and a location: good enough
+                {
+                    break;
+                }
+            }
+
+            return best is null ? Results.NoContent() : Results.Ok(best);
+        });
 
         setup.MapGet("/status", (IOptionsMonitor<ImmichOptions> options) =>
         {

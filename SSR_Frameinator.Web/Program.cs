@@ -12,17 +12,6 @@ builder.Services.AddRazorComponents()
 // Resolved via Aspire service discovery; prefers https, falls back to http.
 builder.Services.AddHttpClient<ApiClient>(client => client.BaseAddress = new Uri("https+http://api"));
 
-// Coerce at the boundary: missing or silly values fall back to defaults instead of throwing.
-builder.Services.AddOptions<FrameOptions>()
-    .BindConfiguration("Frame")
-    .PostConfigure(options =>
-    {
-        if (options.IntervalSeconds < FrameOptions.MinIntervalSeconds)
-        {
-            options.IntervalSeconds = FrameOptions.DefaultIntervalSeconds;
-        }
-    });
-
 var app = builder.Build();
 
 app.MapDefaultEndpoints();

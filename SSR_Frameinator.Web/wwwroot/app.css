@@ -27,22 +27,343 @@ h1:focus {
     left: 0;
     overflow: hidden;
     background: #000;
+    /* The whole frame is a tap target (prev / pause / next). cursor: pointer also makes iOS fire click. */
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+    -webkit-user-select: none;
+    user-select: none;
+    -ms-touch-action: manipulation;
+    touch-action: manipulation;
 }
 
-.frame-img {
+/* A slide is one photo: a blurred copy filling the screen behind (.frame-bg), and the photo itself inside
+   .frame-motion. The slide fades, .frame-motion zooms/pans, the <img>s only fill their boxes.
+   (Transforming an <img> that has object-fit made WebKit redraw it every frame.) */
+.frame-slide {
     position: absolute;
     top: 0;
     left: 0;
     width: 100%;
     height: 100%;
-    object-fit: contain;
+    overflow: hidden;
     opacity: 0;
     -webkit-transition: opacity 1.5s ease-in-out;
     transition: opacity 1.5s ease-in-out;
 }
 
-    .frame-img.visible {
+    .frame-slide.visible {
         opacity: 1;
+    }
+
+.frame-motion {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+}
+
+.frame-img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+}
+
+/* Blurred, darkened copy that fills the bars around photos that don't match the screen's shape.
+   It doesn't move, so the blur is drawn once per photo; oversized so the blur's soft edges stay off-screen. */
+.frame-bg {
+    display: none;
+    position: absolute;
+    top: -5%;
+    left: -5%;
+    width: 110%;
+    height: 110%;
+    object-fit: cover;
+    -webkit-filter: blur(32px) brightness(0.55);
+    filter: blur(32px) brightness(0.55);
+    -webkit-transform: translateZ(0);
+    transform: translateZ(0);
+}
+
+.frame.blur .frame-bg {
+    display: block;
+}
+
+    /* No photo yet: don't show a broken-image box. */
+    .frame-bg:not([src]),
+    .frame-img:not([src]) {
+        visibility: hidden;
+    }
+
+/* Zoom + pan ("Ken Burns"), modelled on Immich Frame: ease-in-out, zoom between 1.1 and 1.25 while
+   panning 4% in one direction, and the scale always covers the pan so edges never show.
+   rotate(0.02deg) is deliberate and invisible: the motion is well under a pixel per frame, and browsers
+   snap a perfectly axis-aligned layer to whole pixels, so the photo visibly steps. A hair of rotation
+   makes them resample it smoothly every frame instead.
+   frame.js adds one .kb-* per photo and sets its duration. Prefixed keyframes because Safari 12 still
+   prefers -webkit-. */
+
+.frame.motion .frame-motion {
+    -webkit-animation-timing-function: ease-in-out;
+    animation-timing-function: ease-in-out;
+    -webkit-animation-fill-mode: both;
+    animation-fill-mode: both;
+    -webkit-backface-visibility: hidden;
+    backface-visibility: hidden;
+    will-change: transform; /* own GPU layer: smooth sub-pixel motion */
+}
+
+/* Paused slideshow, and the outgoing photo during a crossfade: freeze in place (no jump), so at most
+   one layer is moving at a time. */
+.frame.paused .frame-motion,
+.frame-motion.leaving {
+    -webkit-animation-play-state: paused;
+    animation-play-state: paused;
+}
+
+.kb-in-left { -webkit-animation-name: kb-in-left; animation-name: kb-in-left; }
+.kb-in-right { -webkit-animation-name: kb-in-right; animation-name: kb-in-right; }
+.kb-in-up { -webkit-animation-name: kb-in-up; animation-name: kb-in-up; }
+.kb-in-down { -webkit-animation-name: kb-in-down; animation-name: kb-in-down; }
+.kb-out-left { -webkit-animation-name: kb-out-left; animation-name: kb-out-left; }
+.kb-out-right { -webkit-animation-name: kb-out-right; animation-name: kb-out-right; }
+.kb-out-up { -webkit-animation-name: kb-out-up; animation-name: kb-out-up; }
+.kb-out-down { -webkit-animation-name: kb-out-down; animation-name: kb-out-down; }
+
+/* Zoom in (1.1 -> 1.25) */
+@-webkit-keyframes kb-in-left { from { -webkit-transform: translate3d(4%, 0, 0) scale(1.1) rotate(0.02deg); } to { -webkit-transform: translate3d(-4%, 0, 0) scale(1.25) rotate(0.02deg); } }
+@keyframes kb-in-left { from { transform: translate3d(4%, 0, 0) scale(1.1) rotate(0.02deg); } to { transform: translate3d(-4%, 0, 0) scale(1.25) rotate(0.02deg); } }
+@-webkit-keyframes kb-in-right { from { -webkit-transform: translate3d(-4%, 0, 0) scale(1.1) rotate(0.02deg); } to { -webkit-transform: translate3d(4%, 0, 0) scale(1.25) rotate(0.02deg); } }
+@keyframes kb-in-right { from { transform: translate3d(-4%, 0, 0) scale(1.1) rotate(0.02deg); } to { transform: translate3d(4%, 0, 0) scale(1.25) rotate(0.02deg); } }
+@-webkit-keyframes kb-in-up { from { -webkit-transform: translate3d(0, 4%, 0) scale(1.1) rotate(0.02deg); } to { -webkit-transform: translate3d(0, -4%, 0) scale(1.25) rotate(0.02deg); } }
+@keyframes kb-in-up { from { transform: translate3d(0, 4%, 0) scale(1.1) rotate(0.02deg); } to { transform: translate3d(0, -4%, 0) scale(1.25) rotate(0.02deg); } }
+@-webkit-keyframes kb-in-down { from { -webkit-transform: translate3d(0, -4%, 0) scale(1.1) rotate(0.02deg); } to { -webkit-transform: translate3d(0, 4%, 0) scale(1.25) rotate(0.02deg); } }
+@keyframes kb-in-down { from { transform: translate3d(0, -4%, 0) scale(1.1) rotate(0.02deg); } to { transform: translate3d(0, 4%, 0) scale(1.25) rotate(0.02deg); } }
+
+/* Zoom out (1.25 -> 1.1) */
+@-webkit-keyframes kb-out-left { from { -webkit-transform: translate3d(4%, 0, 0) scale(1.25) rotate(0.02deg); } to { -webkit-transform: translate3d(-4%, 0, 0) scale(1.1) rotate(0.02deg); } }
+@keyframes kb-out-left { from { transform: translate3d(4%, 0, 0) scale(1.25) rotate(0.02deg); } to { transform: translate3d(-4%, 0, 0) scale(1.1) rotate(0.02deg); } }
+@-webkit-keyframes kb-out-right { from { -webkit-transform: translate3d(-4%, 0, 0) scale(1.25) rotate(0.02deg); } to { -webkit-transform: translate3d(4%, 0, 0) scale(1.1) rotate(0.02deg); } }
+@keyframes kb-out-right { from { transform: translate3d(-4%, 0, 0) scale(1.25) rotate(0.02deg); } to { transform: translate3d(4%, 0, 0) scale(1.1) rotate(0.02deg); } }
+@-webkit-keyframes kb-out-up { from { -webkit-transform: translate3d(0, 4%, 0) scale(1.25) rotate(0.02deg); } to { -webkit-transform: translate3d(0, -4%, 0) scale(1.1) rotate(0.02deg); } }
+@keyframes kb-out-up { from { transform: translate3d(0, 4%, 0) scale(1.25) rotate(0.02deg); } to { transform: translate3d(0, -4%, 0) scale(1.1) rotate(0.02deg); } }
+@-webkit-keyframes kb-out-down { from { -webkit-transform: translate3d(0, -4%, 0) scale(1.25) rotate(0.02deg); } to { -webkit-transform: translate3d(0, 4%, 0) scale(1.1) rotate(0.02deg); } }
+@keyframes kb-out-down { from { transform: translate3d(0, -4%, 0) scale(1.25) rotate(0.02deg); } to { transform: translate3d(0, 4%, 0) scale(1.1) rotate(0.02deg); } }
+
+/* Overlay items (photo info, clock) sit in the corner chosen on the setup page (FrameWidgets.razor).
+   Everything here is on its own layer so the moving photo underneath doesn't force the text, shadows
+   and gradients to be repainted every frame, and none of it takes clicks (the zones below do). */
+
+.frame-shade {
+    position: absolute;
+    left: 0;
+    right: 0;
+    height: 40%;
+    pointer-events: none;
+    -webkit-transform: translateZ(0);
+    transform: translateZ(0);
+}
+
+.frame-shade-top {
+    top: 0;
+    background: -webkit-linear-gradient(top, rgba(0, 0, 0, 0.55), rgba(0, 0, 0, 0));
+    background: linear-gradient(to bottom, rgba(0, 0, 0, 0.55), rgba(0, 0, 0, 0));
+}
+
+.frame-shade-bottom {
+    bottom: 0;
+    background: -webkit-linear-gradient(bottom, rgba(0, 0, 0, 0.65), rgba(0, 0, 0, 0));
+    background: linear-gradient(to top, rgba(0, 0, 0, 0.65), rgba(0, 0, 0, 0));
+}
+
+.frame-corner {
+    position: absolute;
+    max-width: 60%;
+    padding: 1.75rem 2rem;
+    color: #fff;
+    text-shadow: 0 1px 3px rgba(0, 0, 0, 0.8);
+    pointer-events: none;
+    -webkit-transform: translateZ(0);
+    transform: translateZ(0);
+}
+
+.corner-tl { top: 0; left: 0; }
+.corner-tr { top: 0; right: 0; text-align: right; }
+.corner-bl { bottom: 0; left: 0; }
+.corner-br { bottom: 0; right: 0; text-align: right; }
+
+/* Two items in one corner stack with a gap. */
+.frame-corner > div + div {
+    margin-top: 1.25rem;
+}
+
+/* Font sizes for the clock and photo info are set inline by FrameWidgets.razor (the setup page's size
+   sliders); the values here are the 100% defaults. Info lines are sized in em so one size scales them all. */
+
+.frame-clock-time {
+    font-size: 3.25rem;
+    font-weight: 300;
+    line-height: 1;
+}
+
+.frame-clock-date {
+    margin-top: 0.35rem;
+    font-size: 1.1rem;
+}
+
+.frame-info {
+    font-size: 1rem;
+    opacity: 1;
+    -webkit-transition: opacity 0.4s;
+    transition: opacity 0.4s;
+}
+
+    .frame-info.empty,
+    .frame-info.hiding {
+        opacity: 0;
+    }
+
+    .frame-info div:empty {
+        display: none;
+    }
+
+.frame-info-date {
+    font-size: 1.6em;
+    font-weight: 600;
+}
+
+.frame-info-location {
+    margin-top: 0.2em;
+    font-size: 1.15em;
+}
+
+.frame-info-description {
+    margin-top: 0.5em;
+    font-style: italic;
+}
+
+/* Hover buttons: three invisible thirds (previous / pause / next) over the photo. A button appears while
+   the mouse is over its third, only on devices that can really hover: on iOS, :hover "sticks" after a tap,
+   which would leave a button stuck on screen, so tablets just get the tap toast instead.
+   frame.js adds .idle after a few seconds without mouse movement, hiding the buttons and the cursor. */
+
+.frame-zone {
+    position: absolute;
+    top: 0;
+    width: 33.333%;
+    height: 100%;
+}
+
+.zone-prev { left: 0; }
+.zone-pause { left: 33.333%; }
+.zone-next { left: 66.666%; }
+
+.zone-button {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: 4.5rem;
+    height: 4.5rem;
+    margin: -2.25rem 0 0 -2.25rem;
+    border-radius: 50%;
+    background: rgba(0, 0, 0, 0.45);
+    opacity: 0;
+    -webkit-transition: opacity 0.2s;
+    transition: opacity 0.2s;
+}
+
+    .zone-button svg {
+        display: block;
+        width: 2.25rem;
+        height: 2.25rem;
+        margin: 1.125rem;
+        fill: #fff;
+    }
+
+/* Middle button shows pause while playing, play while paused. */
+.zone-pause .icon-play,
+.frame.paused .zone-pause .icon-pause {
+    display: none;
+}
+
+.frame.paused .zone-pause .icon-play {
+    display: block;
+}
+
+@media (hover: hover) and (pointer: fine) {
+    .frame-zone:hover .zone-button {
+        opacity: 1;
+    }
+}
+
+.frame.idle {
+    cursor: none;
+}
+
+    .frame.idle .zone-button {
+        opacity: 0 !important;
+    }
+
+/* Tap feedback (center) and the paused badge (top-center, clear of the corners). */
+
+.frame-toast {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: 5rem;
+    height: 5rem;
+    margin: -2.5rem 0 0 -2.5rem;
+    border-radius: 50%;
+    background: rgba(0, 0, 0, 0.55);
+    opacity: 0;
+    pointer-events: none;
+    -webkit-transition: opacity 0.25s;
+    transition: opacity 0.25s;
+}
+
+    .frame-toast.visible {
+        opacity: 1;
+    }
+
+    .frame-toast svg {
+        display: none;
+        width: 2.5rem;
+        height: 2.5rem;
+        margin: 1.25rem;
+        fill: #fff;
+    }
+
+    .frame-toast.show-prev .icon-prev,
+    .frame-toast.show-next .icon-next,
+    .frame-toast.show-pause .icon-pause,
+    .frame-toast.show-play .icon-play {
+        display: block;
+    }
+
+.frame-paused {
+    position: absolute;
+    top: 1rem;
+    left: 50%;
+    margin-left: -1.05rem;
+    padding: 0.4rem;
+    border-radius: 0.5rem;
+    background: rgba(0, 0, 0, 0.45);
+    opacity: 0;
+    pointer-events: none;
+    -webkit-transition: opacity 0.25s;
+    transition: opacity 0.25s;
+}
+
+    .frame.paused .frame-paused {
+        opacity: 1;
+    }
+
+    .frame-paused svg {
+        display: block;
+        width: 1.25rem;
+        height: 1.25rem;
+        fill: #fff;
     }
 
 .frame-status {

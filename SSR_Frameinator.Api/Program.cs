@@ -1,5 +1,8 @@
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.Extensions.Options;
+using SSR_Frameinator.Api.Assets;
+using SSR_Frameinator.Api.Display;
+using SSR_Frameinator.Api.Dto;
 using SSR_Frameinator.Api.Immich;
 using SSR_Frameinator.Api.Services;
 using SSR_Frameinator.Api.Settings;
@@ -46,11 +49,23 @@ builder.Services.AddOptions<ImmichOptions>()
         options.AlbumIds ??= [];
     });
 
+// Frame display settings (setup page step 3). All optional; ToSettings() clamps the interval.
+builder.Services.AddOptions<DisplayOptions>().BindConfiguration("Display");
+
 // ---- Immich clients -----------------------------------------------------------------------
 // Saved-settings client: ImmichAuthHandler points it at the current server and adds the key per request.
 builder.Services.AddTransient<ImmichAuthHandler>();
 builder.Services.AddHttpClient<PhotoFetchService>(client => client.BaseAddress = ImmichAuthHandler.PlaceholderBase)
     .AddHttpMessageHandler<ImmichAuthHandler>();
+builder.Services.AddTransient<IAssetSource>(sp => sp.GetRequiredService<PhotoFetchService>());
+
+// ---- Photo pool ---------------------------------------------------------------------------
+// Singleton: one shuffle-bag shared by every frame. It resolves the asset source per rebuild
+// (the source is a typed HttpClient, which shouldn't be captured for the app's lifetime).
+builder.Services.AddSingleton<IPhotoPool>(sp => new PhotoPoolService(
+    () => sp.GetRequiredService<IAssetSource>(),
+    sp.GetRequiredService<IOptionsMonitor<ImmichOptions>>(),
+    sp.GetRequiredService<ILogger<PhotoPoolService>>()));
 
 // Probe client for the setup page's Test button: tests values that aren't saved yet. No retries, so a
 // wrong address fails in seconds instead of after the standard resilience handler's backoff.
@@ -110,39 +125,38 @@ if (app.Environment.IsDevelopment())
                 : $"Immich returned {(int)ex.StatusCode}.", statusCode: 502);
         }
     });
+    app.MapGet("/dev/immich/search", async (PhotoFetchService photos, IOptionsMonitor<ImmichOptions> options, CancellationToken ct) =>
+    {
+        var result = await photos.SearchAlbumAssetAsync(options.CurrentValue.AlbumIds, ct);
+        return result.Success
+            ? Results.Ok(new { count = result.Data!.AssetIds.Count, sample = result.Data.AssetIds.Take(5) })
+            : Results.Problem(result.Message, statusCode: 502);
+    });
+    app.MapGet("/dev/immich/preview/{id}", async (string id, PhotoFetchService photos, HttpContext context, CancellationToken ct) =>
+    {
+        var response = await photos.GetPreviewAsync(new GetPreviewRequest(){Id = id}, ct);   // returns HttpResponseMessage (ResponseHeadersRead)
+        if (!response.IsSuccessStatusCode)
+        {
+            var status = (int)response.StatusCode;
+            response.Dispose();
+            return Results.StatusCode(status);
+        }
+
+        context.Response.RegisterForDispose(response);
+        return Results.Stream(await response.Content.ReadAsStreamAsync(ct),
+            response.Content.Headers.ContentType?.ToString() ?? "application/octet-stream");
+    });
+    app.MapGet("/dev/pool", (IPhotoPool pool) => pool.GetStatus());
+    app.MapGet("/dev/pool/next", async (IPhotoPool pool, CancellationToken ct) =>
+    {
+        var id = await pool.NextAsync(ct);
+        return id is null ? Results.NoContent() : Results.Ok(new { id, status = pool.GetStatus() });
+    });
 }
 
 app.UseHttpsRedirection();
 
 app.MapSetupEndpoints();
-
-// ---------------------------------------------------------------------------------------
-// PLACEHOLDERS — contract the Web app's frame relies on. Replace with the Immich-backed
-// implementation (POST /api/search/random, GET /api/assets/{id}/thumbnail?size=preview).
-//   GET /assets/next        -> { "id": "<asset id>" }   (204 when nothing to show, e.g. not set up)
-//   GET /assets/{id}/image  -> image bytes, correct Content-Type
-// ---------------------------------------------------------------------------------------
-string[] placeholderColors = ["#2b4c7e", "#7e2b4c", "#2b7e5d", "#7e6a2b", "#4c2b7e"];
-
-app.MapGet("/assets/next", (IOptionsMonitor<ImmichOptions> options) =>
-    options.CurrentValue.IsConfigured
-        ? Results.Ok(new { id = Random.Shared.Next(placeholderColors.Length).ToString() })
-        // 204, not 503: "nothing to show yet" is expected before setup, and 5xx would make the
-        // Web app's resilience handler retry and log warnings on every frame poll.
-        : Results.NoContent());
-
-app.MapGet("/assets/{id}/image", (string id) =>
-{
-    var color = int.TryParse(id, out var i) && i >= 0 && i < placeholderColors.Length
-        ? placeholderColors[i]
-        : "#333333";
-    var svg = $"""
-        <svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1200" viewBox="0 0 1600 1200">
-          <rect width="1600" height="1200" fill="{color}"/>
-          <text x="800" y="620" font-family="sans-serif" font-size="72" fill="#fff" text-anchor="middle">Placeholder {id}</text>
-        </svg>
-        """;
-    return Results.Text(svg, "image/svg+xml");
-});
+app.MapAssetEndpoints();
 
 app.Run();

@@ -13,14 +13,14 @@ public static class FrameEndpoints
     {
         var group = app.MapGroup("/frame");
 
-        group.MapGet("/next", async (ApiClient api, HttpResponse response, CancellationToken ct) =>
+        group.MapGet("/next", async (ApiClient api, HttpContext context, CancellationToken ct) =>
         {
-            response.Headers.CacheControl = "no-store";
+            context.Response.Headers.CacheControl = "no-store";
 
-            var id = await api.GetNextAssetIdAsync(ct);
-            return id is null
+            var next = await api.GetNextAssetAsync(ct);
+            return next is null
                 ? Results.StatusCode(StatusCodes.Status503ServiceUnavailable)
-                : Results.Json(new { src = ImagePath(id) });
+                : Results.Json(FrameSlide.From(next, FrameCulture.FromRequest(context.Request)));
         });
 
         group.MapGet("/image/{id}", async (string id, ApiClient api, HttpContext context, CancellationToken ct) =>

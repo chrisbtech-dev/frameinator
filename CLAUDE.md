@@ -74,8 +74,18 @@ A fresh **Blazor Server** photo-frame app that displays photos from an existing,
 - [x] Static frame page (no blazor.web.js), first image rendered server-side
 - [x] ES5 `frame.js` polls `frame/next` (replaces the SignalR push idea; Safari 12 can't run Blazor's script)
 - [x] Light CSS opacity cross-fade between two `<img>` elements
-- [x] Configurable interval (`Frame:IntervalSeconds`, default 30, < 5 coerced to default)
-- [ ] Server decides "next" (pool + shuffle) once the real API replaces the placeholders
+- [x] Configurable interval (setup step 3, `Display:IntervalSeconds`, default 30, clamped 5–3600)
+- [x] Server decides "next": `PhotoPoolService` shuffle-bag (tests in `SSR_Frameinator.Api.Tests`)
+- [x] Info overlay: date taken, location, description (each a toggle; details via `GET /api/assets/{id}`). People was tried and dropped.
+- [x] Text sizes: photo info, clock time and clock date each 50–250% (inline font-size from `FrameWidgets.razor`)
+- [x] Slow zoom + pan (`.kb-1`…`.kb-4` keyframes in app.css), pauses with the slideshow
+- [x] Tap zones: left = previous (last 50), middle = pause, right = next; arrow keys/space on a PC
+- [x] Frames reload themselves when display settings change (`v` in each `frame/next` response)
+- [x] Setup step 3 "Display" with a live preview (a pool photo via `SampleAsync`, or `wwwroot/preview-sample.svg`)
+- [x] Blurred background behind photos that don't fill the screen (`.frame-bg`, same URL so no extra download)
+- [x] Hover buttons for mouse users (`@media (hover: hover)` so iOS sticky-hover can't strand them; hidden when idle)
+- [x] Clock (tablet's own time zone/locale, filled by frame.js) and per-item corner placement (`FrameWidgets.razor`, shared with the setup preview)
+- [ ] Calendar widget (placeholder "Coming soon" option on the Display step; give it a corner like the clock)
 - [ ] Test on the actual iPad Air 1
 
 ### 7. Optional weather widget (frontend)

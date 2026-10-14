@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.DataProtection;
+using SSR_Frameinator.Contracts.Frame;
 
 namespace SSR_Frameinator.Api.Settings;
 
@@ -39,6 +40,28 @@ public sealed class SettingsStore(string path, IDataProtectionProvider dataProte
             immich["AlbumIds"] = new JsonArray(albumIds.Select(id => (JsonNode)JsonValue.Create(id)!).ToArray());
         }, cancellationToken);
 
+    public Task SaveDisplayAsync(DisplaySettings display, CancellationToken cancellationToken = default)
+    {
+        var settings = display.Normalized(); // interval and text sizes clamped on save
+
+        return UpdateSectionAsync("Display", section =>
+        {
+            section.Remove("ShowPeople"); // option removed; don't leave a stale key behind
+            section["ShowDate"] = settings.ShowDate;
+            section["ShowLocation"] = settings.ShowLocation;
+            section["ShowDescription"] = settings.ShowDescription;
+            section["MotionEffect"] = settings.MotionEffect;
+            section["IntervalSeconds"] = settings.IntervalSeconds;
+            section["ShowClock"] = settings.ShowClock;
+            section["BlurBackground"] = settings.BlurBackground;
+            section["InfoCorner"] = settings.InfoCorner.ToString();
+            section["ClockCorner"] = settings.ClockCorner.ToString();
+            section["InfoTextSize"] = settings.InfoTextSize;
+            section["ClockTimeSize"] = settings.ClockTimeSize;
+            section["ClockDateSize"] = settings.ClockDateSize;
+        }, cancellationToken);
+    }
+
     /// <summary>Decrypts a saved key. Returns null instead of throwing if it can't (e.g. data/keys was lost).</summary>
     public string? Unprotect(string? protectedValue)
     {
@@ -57,20 +80,23 @@ public sealed class SettingsStore(string path, IDataProtectionProvider dataProte
         }
     }
 
-    private async Task UpdateImmichSectionAsync(Action<JsonObject> update, CancellationToken cancellationToken)
+    private Task UpdateImmichSectionAsync(Action<JsonObject> update, CancellationToken cancellationToken) =>
+        UpdateSectionAsync("Immich", update, cancellationToken);
+
+    private async Task UpdateSectionAsync(string sectionName, Action<JsonObject> update, CancellationToken cancellationToken)
     {
         await _lock.WaitAsync(cancellationToken);
         try
         {
             // Read-modify-write so sections this call doesn't touch are kept.
             var root = await ReadRootAsync(cancellationToken);
-            if (root["Immich"] is not JsonObject immich)
+            if (root[sectionName] is not JsonObject section)
             {
-                immich = new JsonObject();
-                root["Immich"] = immich;
+                section = new JsonObject();
+                root[sectionName] = section;
             }
 
-            update(immich);
+            update(section);
 
             Directory.CreateDirectory(System.IO.Path.GetDirectoryName(path)!);
             var temp = path + ".tmp";

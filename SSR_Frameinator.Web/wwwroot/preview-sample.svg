@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1000" viewBox="0 0 1600 1000">
+  <!-- Sample landscape for the setup page's display preview (used until a real photo is available). -->
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#1d2b64"/>
+      <stop offset="0.55" stop-color="#c0587e"/>
+      <stop offset="0.85" stop-color="#f8b26a"/>
+    </linearGradient>
+    <radialGradient id="sun" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#fff4c2"/>
+      <stop offset="1" stop-color="#ffcf70" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="1600" height="1000" fill="url(#sky)"/>
+  <circle cx="1060" cy="600" r="210" fill="url(#sun)"/>
+  <circle cx="1060" cy="600" r="70" fill="#fff1c9"/>
+  <path d="M0 700 L220 520 L380 640 L560 470 L760 650 L940 540 L1120 680 L1320 520 L1600 690 L1600 1000 L0 1000 Z" fill="#3b2a52"/>
+  <path d="M0 800 L180 690 L360 770 L560 650 L780 790 L980 700 L1180 800 L1400 690 L1600 780 L1600 1000 L0 1000 Z" fill="#251a38"/>
+  <path d="M0 900 L240 830 L520 890 L800 820 L1080 900 L1360 840 L1600 890 L1600 1000 L0 1000 Z" fill="#140e20"/>
+</svg>

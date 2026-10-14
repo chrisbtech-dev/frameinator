@@ -5,6 +5,8 @@ obj/
 data/
 # Rider HTTP client secrets
 http-client.private.env.json
+# Rider per-user settings
+*.DotSettings.user
 /packages/
 riderModule.iml
 /_ReSharper.Caches/

@@ -1,6 +1,7 @@
 using System.Net;
 using System.Text.Json;
 using Microsoft.AspNetCore.Mvc;
+using SSR_Frameinator.Contracts.Frame;
 using SSR_Frameinator.Contracts.Setup;
 
 namespace SSR_Frameinator.Web.Frame;
@@ -10,8 +11,8 @@ public sealed class ApiClient(HttpClient http, ILogger<ApiClient> logger)
 {
     private const string Unreachable = "Couldn't reach the Frameinator API. Check that it's running.";
 
-    /// <summary>Returns the next asset to show, or null if the API has nothing (or is unreachable).</summary>
-    public async Task<string?> GetNextAssetIdAsync(CancellationToken cancellationToken = default)
+    /// <summary>The next photo with its details and the display settings, or null if there's nothing to show (or the API is unreachable).</summary>
+    public async Task<NextAssetResponse?> GetNextAssetAsync(CancellationToken cancellationToken = default)
     {
         try
         {
@@ -22,8 +23,8 @@ public sealed class ApiClient(HttpClient http, ILogger<ApiClient> logger)
             }
 
             response.EnsureSuccessStatusCode();
-            var next = await response.Content.ReadFromJsonAsync<NextAsset>(cancellationToken);
-            return string.IsNullOrWhiteSpace(next?.Id) ? null : next.Id;
+            var next = await response.Content.ReadFromJsonAsync<NextAssetResponse>(cancellationToken);
+            return string.IsNullOrWhiteSpace(next?.Id) ? null : next;
         }
         catch (Exception ex) when (ex is HttpRequestException or JsonException)
         {
@@ -96,6 +97,55 @@ public sealed class ApiClient(HttpClient http, ILogger<ApiClient> logger)
         }
     }
 
+    /// <summary>Current display settings, or null if the API can't be reached.</summary>
+    public async Task<DisplaySettings?> GetDisplayAsync(CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            return await http.GetFromJsonAsync<DisplaySettings>("/setup/display", cancellationToken);
+        }
+        catch (Exception ex) when (IsTransportFailure(ex))
+        {
+            logger.LogWarning(ex, "Could not load display settings");
+            return null;
+        }
+    }
+
+    /// <summary>Saves display settings. Returns null on success, otherwise an error message.</summary>
+    public async Task<string?> SaveDisplayAsync(DisplaySettings display, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            using var response = await http.PutAsJsonAsync("/setup/display", display, cancellationToken);
+            return response.IsSuccessStatusCode ? null : await ReadErrorAsync(response, cancellationToken);
+        }
+        catch (Exception ex) when (IsTransportFailure(ex))
+        {
+            logger.LogWarning(ex, "Could not save display settings");
+            return Unreachable;
+        }
+    }
+
+    /// <summary>A photo (with all its details) for the setup page's preview, or null to use the bundled sample.</summary>
+    public async Task<DisplayPreviewResponse?> GetDisplayPreviewAsync(CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            using var response = await http.GetAsync("/setup/preview", cancellationToken);
+            if (response.StatusCode == HttpStatusCode.NoContent || !response.IsSuccessStatusCode)
+            {
+                return null;
+            }
+
+            return await response.Content.ReadFromJsonAsync<DisplayPreviewResponse>(cancellationToken);
+        }
+        catch (Exception ex) when (IsTransportFailure(ex))
+        {
+            logger.LogWarning(ex, "Could not load a preview photo");
+            return null;
+        }
+    }
+
     private async Task<SetupTestResponse> PostConnectionAsync(string path, SetupConnectionRequest request, CancellationToken cancellationToken)
     {
         try
@@ -142,6 +192,4 @@ public sealed class ApiClient(HttpClient http, ILogger<ApiClient> logger)
 
     private static bool IsTransportFailure(Exception ex) =>
         ex is HttpRequestException or JsonException or NotSupportedException or TaskCanceledException;
-
-    private sealed record NextAsset(string? Id);
 }

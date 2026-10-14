@@ -1,24 +1,71 @@
 @page "/"
 @attribute [ExcludeFromInteractiveRouting]
 @layout FrameLayout
+@using System.Text.Json
 @inject ApiClient Api
-@inject IOptions<FrameOptions> Options
 @inject NavigationManager Nav
 
 @* Static SSR only. This page is what the iPad Air 1 (Safari 12) loads, so no Blazor
-   interactivity here: frame.js polls frame/next and cross-fades two <img> elements. *@
+   interactivity here: frame.js polls frame/next, cross-fades the two slides, updates the
+   overlay and clock, and handles the left / middle / right zones (previous / pause / next). *@
 
 <PageTitle>Frame</PageTitle>
 
 <HeadContent>
     @* Fallback if scripting is off entirely: reload the page for a new photo. *@
-    <noscript><meta http-equiv="refresh" content="@Options.Value.IntervalSeconds" /></noscript>
+    <noscript><meta http-equiv="refresh" content="@_display.IntervalSeconds" /></noscript>
 </HeadContent>
 
-<div id="frame" class="frame" data-interval="@Options.Value.IntervalSeconds">
-    <img class="frame-img @(_src is null ? "" : "visible")" src="@_src" alt="" />
-    <img class="frame-img" alt="" />
-    @if (_src is null)
+<div id="frame"
+     class="@FrameClass"
+     data-interval="@_display.IntervalSeconds"
+     data-version="@_version"
+     data-info="@_infoJson">
+
+    @* Each slide: a blurred copy filling the screen behind (shown when .blur), and the photo itself inside
+       .frame-motion, which is what zooms and pans. The slide fades; the <img>s just fill. See app.css. *@
+    <div class="frame-slide@(_slide is null ? "" : " visible")">
+        <img class="frame-bg" src="@_slide?.Src" alt="" aria-hidden="true" />
+        <div class="frame-motion"><img class="frame-img" src="@_slide?.Src" alt="" /></div>
+    </div>
+    <div class="frame-slide">
+        <img class="frame-bg" alt="" aria-hidden="true" />
+        <div class="frame-motion"><img class="frame-img" alt="" /></div>
+    </div>
+
+    <FrameWidgets Display="_display" Info="_slide?.Info" />
+
+    @if (_slide is not null)
+    {
+        @* Hover buttons for mouse users (CSS only shows them on devices that can hover); taps use the same zones. *@
+        <div class="frame-zones" aria-hidden="true">
+            <div class="frame-zone zone-prev">
+                <span class="zone-button"><svg viewBox="0 0 24 24"><path d="M11 6 3 12l8 6zM21 6l-8 6 8 6z" /></svg></span>
+            </div>
+            <div class="frame-zone zone-pause">
+                <span class="zone-button">
+                    <svg class="icon-pause" viewBox="0 0 24 24"><path d="M6 5h4v14H6zM14 5h4v14h-4z" /></svg>
+                    <svg class="icon-play" viewBox="0 0 24 24"><path d="M7 5v14l12-7z" /></svg>
+                </span>
+            </div>
+            <div class="frame-zone zone-next">
+                <span class="zone-button"><svg viewBox="0 0 24 24"><path d="M13 6l8 6-8 6zM3 6l8 6-8 6z" /></svg></span>
+            </div>
+        </div>
+    }
+
+    @* Brief feedback for taps/keys; frame.js shows one icon at a time. *@
+    <div id="frame-toast" class="frame-toast" aria-hidden="true">
+        <svg class="icon-prev" viewBox="0 0 24 24"><path d="M11 6 3 12l8 6zM21 6l-8 6 8 6z" /></svg>
+        <svg class="icon-next" viewBox="0 0 24 24"><path d="M13 6l8 6-8 6zM3 6l8 6-8 6z" /></svg>
+        <svg class="icon-pause" viewBox="0 0 24 24"><path d="M6 5h4v14H6zM14 5h4v14h-4z" /></svg>
+        <svg class="icon-play" viewBox="0 0 24 24"><path d="M7 5v14l12-7z" /></svg>
+    </div>
+    <div class="frame-paused" aria-hidden="true">
+        <svg viewBox="0 0 24 24"><path d="M6 5h4v14H6zM14 5h4v14h-4z" /></svg>
+    </div>
+
+    @if (_slide is null)
     {
         @* The setup page needs a modern browser: the button works when this page is opened on a phone/PC,
            and the address is there for people looking at the frame tablet itself. *@
@@ -33,11 +80,29 @@
 <script src="@Assets["frame.js"]"></script>
 
 @code {
-    private string? _src;
+    [CascadingParameter]
+    private HttpContext HttpContext { get; set; } = default!;
+
+    private FrameSlide? _slide;
+    private DisplaySettings _display = DisplaySettings.Default;
+    private string _version = ""; // empty until there's a photo: the first real one then triggers a reload with real settings
+    private string _infoJson = "";
+
+    // "idle" from the start: hover buttons and cursor stay hidden until the mouse actually moves.
+    private string FrameClass =>
+        "frame idle" + (_display.MotionEffect ? " motion" : "") + (_display.BlurBackground ? " blur" : "");
 
     protected override async Task OnInitializedAsync()
     {
-        var id = await Api.GetNextAssetIdAsync();
-        _src = id is null ? null : FrameEndpoints.ImagePath(id);
+        var next = await Api.GetNextAssetAsync();
+        if (next is null)
+        {
+            return;
+        }
+
+        _slide = FrameSlide.From(next, FrameCulture.FromRequest(HttpContext.Request));
+        _display = next.Display;
+        _version = _slide.V;
+        _infoJson = _slide.Info is null ? "" : JsonSerializer.Serialize(_slide.Info, JsonSerializerOptions.Web);
     }
 }

@@ -1,0 +1,88 @@
+@* The overlay items (photo info, clock; the calendar later) placed in their configured corners.
+   Shared by the frame page (static, filled in by frame.js) and the setup preview (interactive),
+   so both always lay out the same way. Plain markup only: it must render fine on Safari 12. *@
+
+@if (HasEdge(top: true))
+{
+    <div class="frame-shade frame-shade-top" aria-hidden="true"></div>
+}
+@if (HasEdge(top: false))
+{
+    <div class="frame-shade frame-shade-bottom" aria-hidden="true"></div>
+}
+
+@foreach (var corner in Corners)
+{
+    var showClock = Display.ShowClock && Display.ClockCorner == corner;
+    var showInfo = Display.InfoCorner == corner;
+    if (!showClock && !showInfo)
+    {
+        continue;
+    }
+
+    <div class="frame-corner @CornerClass(corner)">
+        @if (showClock)
+        {
+            <div id="frame-clock" class="frame-clock">
+                <div class="frame-clock-time" style="@FontSize(ClockTimeRem, Display.ClockTimeSize)">@ClockTime</div>
+                <div class="frame-clock-date" style="@FontSize(ClockDateRem, Display.ClockDateSize)">@ClockDate</div>
+            </div>
+        }
+        @if (showInfo)
+        {
+            @* Empty lines are hidden by CSS (:empty), so frame.js only has to set text.
+               The lines are sized in em (app.css), so this one font-size scales them all together. *@
+            <div id="frame-info" class="frame-info@(Info is null ? " empty" : "")" style="@FontSize(InfoRem, Display.InfoTextSize)">
+                <div class="frame-info-date">@Info?.Date</div>
+                <div class="frame-info-location">@Info?.Location</div>
+                <div class="frame-info-description">@Info?.Description</div>
+            </div>
+        }
+    </div>
+}
+
+@code {
+    private static readonly FrameCorner[] Corners =
+        [FrameCorner.TopLeft, FrameCorner.TopRight, FrameCorner.BottomLeft, FrameCorner.BottomRight];
+
+    [Parameter, EditorRequired]
+    public DisplaySettings Display { get; set; } = DisplaySettings.Default;
+
+    /// <summary>Info lines for the current photo, or null when there are none.</summary>
+    [Parameter]
+    public FrameInfo? Info { get; set; }
+
+    /// <summary>Pre-filled clock text. Null on the frame, where frame.js fills it in the tablet's own time zone.</summary>
+    [Parameter]
+    public string? ClockTime { get; set; }
+
+    [Parameter]
+    public string? ClockDate { get; set; }
+
+    /// <summary>Multiplies every text size; 1 on the frame, smaller for the setup page's little preview.</summary>
+    [Parameter]
+    public double Scale { get; set; } = 1;
+
+    // Normal (100%) sizes. The setup page's size sliders are percentages of these.
+    private const double ClockTimeRem = 3.25;
+    private const double ClockDateRem = 1.1;
+    private const double InfoRem = 1.0;
+
+    /// <summary>Inline font-size (invariant culture: a decimal comma would break the CSS).</summary>
+    private string FontSize(double baseRem, int percent) =>
+        FormattableString.Invariant($"font-size: {baseRem * percent / 100.0 * Scale:0.###}rem");
+
+    private static string CornerClass(FrameCorner corner) => corner switch
+    {
+        FrameCorner.TopLeft => "corner-tl",
+        FrameCorner.TopRight => "corner-tr",
+        FrameCorner.BottomLeft => "corner-bl",
+        _ => "corner-br",
+    };
+
+    private static bool IsTop(FrameCorner corner) => corner is FrameCorner.TopLeft or FrameCorner.TopRight;
+
+    /// <summary>Darken the top/bottom edge only where something is shown, so text stays readable on bright photos.</summary>
+    private bool HasEdge(bool top) =>
+        IsTop(Display.InfoCorner) == top || (Display.ShowClock && IsTop(Display.ClockCorner) == top);
+}

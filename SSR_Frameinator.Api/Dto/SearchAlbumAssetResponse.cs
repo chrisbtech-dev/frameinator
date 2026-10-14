@@ -2,5 +2,6 @@
 
 public class SearchAlbumAssetResponse
 {
-    
+    public List<string> AssetIds { get; set; } = [];
 }
+
