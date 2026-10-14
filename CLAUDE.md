@@ -62,10 +62,13 @@ A fresh **Blazor Server** photo-frame app that displays photos from an existing,
 - [ ] Validate and normalize config before it reaches any logic
 
 ### 5. First-run setup page (frontend)
-- [ ] Detect the no-config state and serve a setup form
-- [ ] Fields: Immich URL + API key
-- [ ] Test the connection live before saving
-- [ ] Write config out on success; no manual JSON/YAML editing
+- [x] Detect the no-config state (`GET /setup/status`); frame shows "open /setup on a phone or computer"
+- [x] Fields: Immich URL + API key; Test (ping → version → `api-keys/me` permission check), then Save
+- [x] Test the connection live before saving (Save re-tests server-side)
+- [x] Write config out on success: `data/settings.json` (key encrypted with Data Protection, keys in `data/keys`)
+- [x] Step 2: album picker (`GET/PUT /setup/albums`), empty selection = default pool
+- [ ] Lock down `/setup` after first run (anyone on the LAN can currently change it)
+- [ ] Album cover thumbnails in the picker (needs the image proxy)
 
 ### 6. Image rotation + transitions (frontend)
 - [x] Static frame page (no blazor.web.js), first image rendered server-side

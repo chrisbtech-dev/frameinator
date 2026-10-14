@@ -1,0 +1,369 @@
+@page "/setup"
+@rendermode InteractiveServer
+@inject ApiClient Api
+
+@* Admin page: used from a modern phone/PC, so Interactive Server is fine here
+   (unlike the frame page, which must stay static for Safari 12).
+   The prerender pass only renders the shell (and <PageTitle>); data loads once the circuit is interactive,
+   so the API is called once per visit, not twice.
+   The API key only travels browser -> Web -> Api when testing/saving; it's never sent back. *@
+
+<PageTitle>Setup · Frameinator</PageTitle>
+
+<main class="setup">
+    <h1>Frameinator setup</h1>
+
+    @if (_loading)
+    {
+        <p class="muted">Loading&hellip;</p>
+        @if (!RendererInfo.IsInteractive)
+        {
+            @* Only in the prerendered HTML: an old browser (like the frame tablet) can't run Blazor,
+               so it would sit on "Loading…" forever without this. Replaced once the page goes interactive. *@
+            <p class="hint">
+                If this page stays on "Loading…", this browser is too old for setup.
+                Open this address on a phone or computer instead.
+            </p>
+        }
+    }
+    else if (_status is null)
+    {
+        <p class="result error" role="alert">Couldn't reach the Frameinator API. Check that it's running.</p>
+        <button type="button" class="secondary" @onclick="LoadAsync">Try again</button>
+    }
+    else
+    {
+        <section class="card">
+            <h2><span class="step">1</span> Connect to Immich</h2>
+
+            @if (_status.Configured && !_editingConnection)
+            {
+                <p>Connected to <strong>@_status.ServerUrl</strong>.</p>
+                @if (!_status.SavedBySetup)
+                {
+                    <p class="hint">
+                        This connection comes from environment settings (for example Aspire parameters).
+                        Saving one here overrides it.
+                    </p>
+                }
+                <button type="button" class="secondary" @onclick="StartEditingConnection">Change connection</button>
+            }
+            else
+            {
+                <p class="intro">Enter your Immich server address and an API key, test the connection, then save it.</p>
+
+                <EditForm EditContext="_editContext" OnValidSubmit="TestConnectionAsync">
+                    <DataAnnotationsValidator />
+
+                    <div class="field">
+                        <label for="server-url">Server URL</label>
+                        <InputText id="server-url"
+                                   @bind-Value="_model.ServerUrl"
+                                   placeholder="http://192.168.1.50:2283"
+                                   autocomplete="off"
+                                   spellcheck="false" />
+                        <ValidationMessage For="() => _model.ServerUrl" />
+                    </div>
+
+                    <div class="field">
+                        <label for="api-key">API key</label>
+                        <div class="key-row">
+                            <InputText id="api-key"
+                                       type="@(_showKey ? "text" : "password")"
+                                       @bind-Value="_model.ApiKey"
+                                       autocomplete="off"
+                                       spellcheck="false" />
+                            <button type="button" class="secondary" @onclick="() => _showKey = !_showKey">
+                                @(_showKey ? "Hide" : "Show")
+                            </button>
+                        </div>
+                        <ValidationMessage For="() => _model.ApiKey" />
+                        <p class="hint">
+                            Create one in Immich under <strong>Account Settings → API Keys</strong>.
+                            It needs <code>album.read</code>, <code>asset.read</code> and <code>asset.view</code>.
+                        </p>
+                    </div>
+
+                    <div class="actions">
+                        <button type="submit" class="secondary" disabled="@IsBusy">
+                            @(_busyAction == BusyAction.Testing ? "Testing…" : "Test connection")
+                        </button>
+                        <button type="button" class="primary" disabled="@(IsBusy || !CanSaveConnection)" @onclick="SaveConnectionAsync">
+                            @(_busyAction == BusyAction.SavingConnection ? "Saving…" : "Save")
+                        </button>
+                        @if (_status.Configured)
+                        {
+                            <button type="button" class="link" disabled="@IsBusy" @onclick="CancelEditingConnection">Cancel</button>
+                        }
+                    </div>
+                </EditForm>
+
+                @if (_connectionResult is not null)
+                {
+                    <p class="result @(_connectionResult.Ok ? "ok" : "error")" role="status">@_connectionResult.Message</p>
+                }
+                @if (_connectionResult is { Ok: true } && !CanSaveConnection)
+                {
+                    <p class="hint">You changed the details since testing. Test again before saving.</p>
+                }
+            }
+        </section>
+
+        @if (_status.Configured && !_editingConnection)
+        {
+            <section class="card">
+                <h2><span class="step">2</span> Choose albums</h2>
+
+                @if (_albumsLoading)
+                {
+                    <p class="muted">Loading albums&hellip;</p>
+                }
+                else if (_albumsError is not null)
+                {
+                    <p class="result error" role="alert">@_albumsError</p>
+                    <button type="button" class="secondary" @onclick="LoadAlbumsAsync">Try again</button>
+                }
+                else if (_albums.Count == 0)
+                {
+                    <p class="muted">No albums found for this API key's user. The frame will use the default photo pool.</p>
+                }
+                else
+                {
+                    <p class="intro">Pick the albums to show. Leave them all unticked to use the default photo pool.</p>
+
+                    @if (_removedAlbumCount > 0)
+                    {
+                        <p class="hint">
+                            @_removedAlbumCount previously selected @(_removedAlbumCount == 1 ? "album no longer exists or isn't" : "albums no longer exist or aren't")
+                            shared with this key. Save to update the selection.
+                        </p>
+                    }
+
+                    <ul class="albums">
+                        @foreach (var album in _albums)
+                        {
+                            <li>
+                                <label class="album">
+                                    <input type="checkbox"
+                                           checked="@_selected.Contains(album.Id)"
+                                           @onchange="e => ToggleAlbum(album.Id, e.Value is true)" />
+                                    <span class="album-name">@album.Name</span>
+                                    <span class="album-meta">
+                                        @album.AssetCount @(album.AssetCount == 1 ? "item" : "items")@(album.Shared ? " · shared" : "")
+                                    </span>
+                                </label>
+                            </li>
+                        }
+                    </ul>
+
+                    <div class="actions">
+                        <button type="button" class="primary" disabled="@(IsBusy || !_albumsDirty)" @onclick="SaveAlbumsAsync">
+                            @(_busyAction == BusyAction.SavingAlbums ? "Saving…" : "Save albums")
+                        </button>
+                        <span class="muted">@_selected.Count selected</span>
+                    </div>
+
+                    @if (_albumsResult is not null)
+                    {
+                        <p class="result @(_albumsResult.Value.Ok ? "ok" : "error")" role="status">@_albumsResult.Value.Message</p>
+                    }
+                }
+
+                <p class="frame-link"><a href="/">Open the frame →</a></p>
+            </section>
+        }
+    }
+</main>
+
+@code {
+    private enum BusyAction { None, Testing, SavingConnection, SavingAlbums }
+
+    private SetupModel _model = new();
+    private EditContext _editContext = default!;
+    private bool _showKey;
+
+    private bool _loading = true;
+    private SetupStatusResponse? _status;
+    private bool _editingConnection;
+
+    private BusyAction _busyAction;
+    private bool IsBusy => _busyAction != BusyAction.None;
+
+    // The values the last successful test used; Save is only enabled while the form still matches them.
+    private SetupTestResponse? _connectionResult;
+    private (string Url, string Key)? _testedValues;
+
+    private bool _albumsLoading;
+    private string? _albumsError;
+    private IReadOnlyList<AlbumSummary> _albums = [];
+    private readonly HashSet<string> _selected = new(StringComparer.OrdinalIgnoreCase);
+    private bool _albumsDirty;
+    private int _removedAlbumCount;
+    private (bool Ok, string Message)? _albumsResult;
+
+    private bool CanSaveConnection =>
+        _connectionResult is { Ok: true } && _testedValues == CurrentValues();
+
+    protected override async Task OnInitializedAsync()
+    {
+        ResetForm();
+        if (RendererInfo.IsInteractive)
+        {
+            await LoadAsync(); // skipped during prerender; "Loading…" shows until the circuit connects
+        }
+    }
+
+    private async Task LoadAsync()
+    {
+        _loading = true;
+        _status = await Api.GetSetupStatusAsync();
+        _loading = false;
+
+        _editingConnection = _status is { Configured: false };
+        if (_status is { Configured: true })
+        {
+            await LoadAlbumsAsync();
+        }
+    }
+
+    // ---- Step 1: connection ---------------------------------------------------------------------
+
+    private void StartEditingConnection()
+    {
+        ResetForm();
+        _model.ServerUrl = _status?.ServerUrl ?? "";
+        _editingConnection = true;
+    }
+
+    private void CancelEditingConnection()
+    {
+        ResetForm();
+        _editingConnection = false;
+    }
+
+    private async Task TestConnectionAsync()
+    {
+        _busyAction = BusyAction.Testing;
+        _connectionResult = null;
+        try
+        {
+            var values = CurrentValues();
+            _connectionResult = await Api.TestConnectionAsync(new SetupConnectionRequest(values.Url, values.Key));
+            _testedValues = _connectionResult.Ok ? values : null;
+        }
+        finally
+        {
+            _busyAction = BusyAction.None;
+        }
+    }
+
+    private async Task SaveConnectionAsync()
+    {
+        if (!_editContext.Validate() || !CanSaveConnection)
+        {
+            return;
+        }
+
+        _busyAction = BusyAction.SavingConnection;
+        try
+        {
+            var values = CurrentValues();
+            var result = await Api.SaveConnectionAsync(new SetupConnectionRequest(values.Url, values.Key));
+            if (!result.Ok)
+            {
+                _connectionResult = result;
+                _testedValues = null;
+                return;
+            }
+
+            ResetForm(); // drop the key from memory now that the API has it
+            await LoadAsync();
+        }
+        finally
+        {
+            _busyAction = BusyAction.None;
+        }
+    }
+
+    private (string Url, string Key) CurrentValues() => (_model.ServerUrl.Trim(), _model.ApiKey.Trim());
+
+    private void ResetForm()
+    {
+        _model = new SetupModel();
+        _editContext = new EditContext(_model);
+        _showKey = false;
+        _connectionResult = null;
+        _testedValues = null;
+    }
+
+    // ---- Step 2: albums -------------------------------------------------------------------------
+
+    private async Task LoadAlbumsAsync()
+    {
+        _albumsLoading = true;
+        _albumsError = null;
+        _albumsResult = null;
+
+        var (albums, error) = await Api.GetAlbumsAsync();
+        _albumsLoading = false;
+
+        if (albums is null)
+        {
+            _albumsError = error ?? "Couldn't load albums.";
+            _albums = [];
+            return;
+        }
+
+        _albums = albums.Albums;
+
+        // Keep only saved selections that still exist; flag any that vanished so they get cleaned up on save.
+        var available = _albums.Select(a => a.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        _selected.Clear();
+        foreach (var id in albums.SelectedIds.Where(available.Contains))
+        {
+            _selected.Add(id);
+        }
+
+        _removedAlbumCount = albums.SelectedIds.Count - _selected.Count;
+        _albumsDirty = _removedAlbumCount > 0;
+    }
+
+    private void ToggleAlbum(string id, bool isSelected)
+    {
+        if (isSelected)
+        {
+            _selected.Add(id);
+        }
+        else
+        {
+            _selected.Remove(id);
+        }
+
+        _albumsDirty = true;
+        _albumsResult = null;
+    }
+
+    private async Task SaveAlbumsAsync()
+    {
+        _busyAction = BusyAction.SavingAlbums;
+        try
+        {
+            var error = await Api.SaveAlbumsAsync(_selected.ToList());
+            if (error is not null)
+            {
+                _albumsResult = (false, error);
+                return;
+            }
+
+            _albumsDirty = false;
+            _removedAlbumCount = 0;
+            _albumsResult = (true, _selected.Count == 0
+                ? "Saved. The frame will use the default photo pool."
+                : $"Saved. The frame will show photos from {_selected.Count} {(_selected.Count == 1 ? "album" : "albums")}.");
+        }
+        finally
+        {
+            _busyAction = BusyAction.None;
+        }
+    }
+}

@@ -2,6 +2,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\SSR_Frameinator.ServiceDefaults\SSR_Frameinator.ServiceDefaults.csproj" />
+    <ProjectReference Include="..\SSR_Frameinator.Contracts\SSR_Frameinator.Contracts.csproj" />
   </ItemGroup>
 
   <PropertyGroup>

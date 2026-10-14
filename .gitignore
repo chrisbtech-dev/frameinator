@@ -1,5 +1,10 @@
 bin/
 obj/
+
+# Runtime settings written by the setup page (Immich URL, encrypted API key, Data Protection keys)
+data/
+# Rider HTTP client secrets
+http-client.private.env.json
 /packages/
 riderModule.iml
 /_ReSharper.Caches/

@@ -1,17 +1,31 @@
+using System.Net;
+using System.Text.Json;
+using Microsoft.AspNetCore.Mvc;
+using SSR_Frameinator.Contracts.Setup;
+
 namespace SSR_Frameinator.Web.Frame;
 
 /// <summary>Talks to SSR_Frameinator.Api. The Web app never calls Immich directly.</summary>
 public sealed class ApiClient(HttpClient http, ILogger<ApiClient> logger)
 {
+    private const string Unreachable = "Couldn't reach the Frameinator API. Check that it's running.";
+
     /// <summary>Returns the next asset to show, or null if the API has nothing (or is unreachable).</summary>
     public async Task<string?> GetNextAssetIdAsync(CancellationToken cancellationToken = default)
     {
         try
         {
-            var next = await http.GetFromJsonAsync<NextAsset>("/assets/next", cancellationToken);
+            using var response = await http.GetAsync("/assets/next", cancellationToken);
+            if (response.StatusCode == HttpStatusCode.NoContent)
+            {
+                return null; // nothing to show yet (e.g. not set up): expected, not an error
+            }
+
+            response.EnsureSuccessStatusCode();
+            var next = await response.Content.ReadFromJsonAsync<NextAsset>(cancellationToken);
             return string.IsNullOrWhiteSpace(next?.Id) ? null : next.Id;
         }
-        catch (Exception ex) when (ex is HttpRequestException or System.Text.Json.JsonException)
+        catch (Exception ex) when (ex is HttpRequestException or JsonException)
         {
             logger.LogWarning(ex, "Could not get the next asset from the API");
             return null;
@@ -21,6 +35,113 @@ public sealed class ApiClient(HttpClient http, ILogger<ApiClient> logger)
     /// <summary>Starts streaming an asset's display image. Caller owns (disposes) the response.</summary>
     public Task<HttpResponseMessage> GetImageAsync(string id, CancellationToken cancellationToken = default) =>
         http.GetAsync($"/assets/{Uri.EscapeDataString(id)}/image", HttpCompletionOption.ResponseHeadersRead, cancellationToken);
+
+    // ---- Setup --------------------------------------------------------------------------------
+
+    /// <summary>Current setup state, or null if the API can't be reached.</summary>
+    public async Task<SetupStatusResponse?> GetSetupStatusAsync(CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            return await http.GetFromJsonAsync<SetupStatusResponse>("/setup/status", cancellationToken);
+        }
+        catch (Exception ex) when (IsTransportFailure(ex))
+        {
+            logger.LogWarning(ex, "Could not get setup status from the API");
+            return null;
+        }
+    }
+
+    /// <summary>Tests a connection without saving it.</summary>
+    public Task<SetupTestResponse> TestConnectionAsync(SetupConnectionRequest request, CancellationToken cancellationToken = default) =>
+        PostConnectionAsync("/setup/test", request, cancellationToken);
+
+    /// <summary>Tests a connection and saves it if the test passes.</summary>
+    public Task<SetupTestResponse> SaveConnectionAsync(SetupConnectionRequest request, CancellationToken cancellationToken = default) =>
+        PostConnectionAsync("/setup/connection", request, cancellationToken);
+
+    /// <summary>Albums visible to the saved connection, plus the current selection; or an error message.</summary>
+    public async Task<(SetupAlbumsResponse? Albums, string? Error)> GetAlbumsAsync(CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            using var response = await http.GetAsync("/setup/albums", cancellationToken);
+            if (!response.IsSuccessStatusCode)
+            {
+                return (null, await ReadErrorAsync(response, cancellationToken));
+            }
+
+            var albums = await response.Content.ReadFromJsonAsync<SetupAlbumsResponse>(cancellationToken);
+            return albums is null ? (null, "The API returned an empty album list.") : (albums, null);
+        }
+        catch (Exception ex) when (IsTransportFailure(ex))
+        {
+            logger.LogWarning(ex, "Could not load albums from the API");
+            return (null, Unreachable);
+        }
+    }
+
+    /// <summary>Saves the album selection. Returns null on success, otherwise an error message.</summary>
+    public async Task<string?> SaveAlbumsAsync(IReadOnlyList<string> albumIds, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            using var response = await http.PutAsJsonAsync("/setup/albums", new AlbumSelectionRequest(albumIds), cancellationToken);
+            return response.IsSuccessStatusCode ? null : await ReadErrorAsync(response, cancellationToken);
+        }
+        catch (Exception ex) when (IsTransportFailure(ex))
+        {
+            logger.LogWarning(ex, "Could not save the album selection");
+            return Unreachable;
+        }
+    }
+
+    private async Task<SetupTestResponse> PostConnectionAsync(string path, SetupConnectionRequest request, CancellationToken cancellationToken)
+    {
+        try
+        {
+            using var response = await http.PostAsJsonAsync(path, request, cancellationToken);
+
+            // Both 200 and 400 (validation or failed test) carry a SetupTestResponse.
+            if (response.IsSuccessStatusCode || response.StatusCode == HttpStatusCode.BadRequest)
+            {
+                var result = await response.Content.ReadFromJsonAsync<SetupTestResponse>(cancellationToken);
+                if (!string.IsNullOrWhiteSpace(result?.Message))
+                {
+                    return result;
+                }
+            }
+
+            return SetupTestResponse.Failed(await ReadErrorAsync(response, cancellationToken));
+        }
+        catch (Exception ex) when (IsTransportFailure(ex))
+        {
+            logger.LogWarning(ex, "Setup request to {Path} failed", path);
+            return SetupTestResponse.Failed(Unreachable);
+        }
+    }
+
+    /// <summary>Uses the ProblemDetails "detail" if the API sent one, else a generic message.</summary>
+    private static async Task<string> ReadErrorAsync(HttpResponseMessage response, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var problem = await response.Content.ReadFromJsonAsync<ProblemDetails>(cancellationToken);
+            if (!string.IsNullOrWhiteSpace(problem?.Detail))
+            {
+                return problem.Detail;
+            }
+        }
+        catch (Exception ex) when (ex is JsonException or NotSupportedException)
+        {
+            // Not JSON; fall through to the generic message.
+        }
+
+        return $"The Frameinator API returned {(int)response.StatusCode}.";
+    }
+
+    private static bool IsTransportFailure(Exception ex) =>
+        ex is HttpRequestException or JsonException or NotSupportedException or TaskCanceledException;
 
     private sealed record NextAsset(string? Id);
 }

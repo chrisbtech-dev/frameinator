@@ -1,0 +1,104 @@
+using System.Security.Cryptography;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Microsoft.AspNetCore.DataProtection;
+
+namespace SSR_Frameinator.Api.Settings;
+
+/// <summary>
+/// Reads and writes data/settings.json, the file the setup page saves to. It's loaded as a configuration
+/// source (see Program.cs), so after a save the normal IOptions machinery picks the values up.
+/// The API key is stored encrypted with Data Protection; the keys for that live in data/keys.
+/// </summary>
+public sealed class SettingsStore(string path, IDataProtectionProvider dataProtection)
+{
+    private static readonly JsonSerializerOptions WriteOptions = new() { WriteIndented = true };
+
+    private readonly IDataProtector _protector = dataProtection.CreateProtector("SSR_Frameinator.Immich.ApiKey.v1");
+    private readonly SemaphoreSlim _lock = new(1, 1);
+
+    public string Path => path;
+
+    /// <summary>Saves the connection. Changing the server clears the album selection (those IDs belong to the old server).</summary>
+    public Task SaveConnectionAsync(string serverUrl, string apiKey, CancellationToken cancellationToken = default) =>
+        UpdateImmichSectionAsync(immich =>
+        {
+            var previousUrl = immich["ServerUrl"]?.GetValue<string>();
+            if (!string.Equals(previousUrl, serverUrl, StringComparison.OrdinalIgnoreCase))
+            {
+                immich.Remove("AlbumIds");
+            }
+
+            immich["ServerUrl"] = serverUrl;
+            immich["ApiKeyProtected"] = _protector.Protect(apiKey);
+        }, cancellationToken);
+
+    public Task SaveAlbumsAsync(IReadOnlyList<string> albumIds, CancellationToken cancellationToken = default) =>
+        UpdateImmichSectionAsync(immich =>
+        {
+            immich["AlbumIds"] = new JsonArray(albumIds.Select(id => (JsonNode)JsonValue.Create(id)!).ToArray());
+        }, cancellationToken);
+
+    /// <summary>Decrypts a saved key. Returns null instead of throwing if it can't (e.g. data/keys was lost).</summary>
+    public string? Unprotect(string? protectedValue)
+    {
+        if (string.IsNullOrWhiteSpace(protectedValue))
+        {
+            return null;
+        }
+
+        try
+        {
+            return _protector.Unprotect(protectedValue);
+        }
+        catch (CryptographicException)
+        {
+            return null;
+        }
+    }
+
+    private async Task UpdateImmichSectionAsync(Action<JsonObject> update, CancellationToken cancellationToken)
+    {
+        await _lock.WaitAsync(cancellationToken);
+        try
+        {
+            // Read-modify-write so sections this call doesn't touch are kept.
+            var root = await ReadRootAsync(cancellationToken);
+            if (root["Immich"] is not JsonObject immich)
+            {
+                immich = new JsonObject();
+                root["Immich"] = immich;
+            }
+
+            update(immich);
+
+            Directory.CreateDirectory(System.IO.Path.GetDirectoryName(path)!);
+            var temp = path + ".tmp";
+            await File.WriteAllTextAsync(temp, root.ToJsonString(WriteOptions), cancellationToken);
+            File.Move(temp, path, overwrite: true); // a crash mid-write never leaves half a file
+        }
+        finally
+        {
+            _lock.Release();
+        }
+    }
+
+    private async Task<JsonObject> ReadRootAsync(CancellationToken cancellationToken)
+    {
+        if (!File.Exists(path))
+        {
+            return new JsonObject();
+        }
+
+        try
+        {
+            var text = await File.ReadAllTextAsync(path, cancellationToken);
+            return JsonNode.Parse(text) as JsonObject ?? new JsonObject();
+        }
+        catch (JsonException)
+        {
+            // A hand-edited, broken file shouldn't block saving; it gets replaced.
+            return new JsonObject();
+        }
+    }
+}

@@ -1,0 +1,288 @@
+/*
+ * Styled after Immich's dark theme (@immich/ui 0.81 tokens + web/src/app.css), using hex approximations
+ * of its oklch values. Setup is only used from modern browsers, but plain hex keeps it predictable.
+ */
+.setup {
+    --primary: #accbfa;          /* immich-dark-primary */
+    --primary-hover: #8fb4ef;    /* primary at ~80% */
+    --on-primary: #000;          /* text-light in dark mode */
+    --bg: #0a0a0a;               /* immich-dark-bg */
+    --surface: #212121;          /* immich-dark-gray: cards */
+    --input-bg: #1e2939;         /* immich-form-input: bg-gray-800 */
+    --input-ring: #171717;       /* ring-neutral-900 */
+    --border: #262626;           /* default border (neutral-800) */
+    --fg: #e5e7eb;               /* immich-dark-fg */
+    --muted: #a1a1a1;            /* neutral-400 */
+    --success-bg: #0f3a24;       /* success-100 (dark) */
+    --success-fg: #5ee68f;       /* success-500 (dark) */
+    --danger-bg: #3b1a1c;        /* danger-100 (dark) */
+    --danger-fg: #f2878a;        /* danger-500 (dark) */
+
+    min-height: 100vh;
+    box-sizing: border-box;
+    max-width: 36rem;
+    margin: 0 auto;
+    padding: 2.5rem 1rem;
+    color: var(--fg);
+    letter-spacing: 0.1px;
+}
+
+h1 {
+    margin: 0 0 1.5rem;
+    font-size: 1.75rem;
+    font-weight: 600;
+}
+
+/* Card: rounded-2xl, subtle border + shadow */
+.card {
+    margin-bottom: 1.5rem;
+    padding: 1.5rem;
+    border: 1px solid var(--border);
+    border-radius: 1rem;
+    background: var(--surface);
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
+}
+
+h2 {
+    display: flex;
+    align-items: center;
+    margin: 0 0 1rem;
+    font-size: 1.15rem;
+    font-weight: 600;
+}
+
+.step {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 1.75rem;
+    height: 1.75rem;
+    margin-right: 0.6rem;
+    border-radius: 9999px;
+    background: var(--primary);
+    color: var(--on-primary);
+    font-size: 0.9rem;
+}
+
+.intro {
+    margin: 0 0 1.25rem;
+    color: var(--muted);
+}
+
+.muted {
+    color: var(--muted);
+}
+
+.field {
+    margin-bottom: 1.25rem;
+}
+
+/* immich-form-label: font-medium, gray-300 in dark */
+label {
+    display: block;
+    margin-bottom: 0.4rem;
+    font-weight: 500;
+    color: #d1d5dc;
+}
+
+/* immich-form-input: rounded-lg, py-2.5 px-4, ring-1, primary ring on focus.
+   InputText renders inside a child component, so its <input> needs ::deep. */
+.field ::deep input {
+    box-sizing: border-box;
+    width: 100%;
+    padding: 0.625rem 1rem;
+    border: none;
+    border-radius: 0.5rem;
+    background: var(--input-bg);
+    box-shadow: 0 0 0 1px var(--input-ring);
+    color: var(--fg);
+    font-size: 1rem;
+    transition: box-shadow 0.15s;
+}
+
+    .field ::deep input::placeholder {
+        color: #6a7282;
+    }
+
+    .field ::deep input:focus {
+        outline: none;
+        box-shadow: 0 0 0 1px var(--primary);
+    }
+
+    .field ::deep input.invalid {
+        box-shadow: 0 0 0 1px var(--danger-fg);
+    }
+
+.key-row {
+    display: flex;
+    gap: 0.5rem;
+}
+
+    .key-row ::deep input {
+        flex: 1;
+        min-width: 0;
+    }
+
+.hint {
+    margin: 0.5rem 0 0;
+    font-size: 0.85rem;
+    color: var(--muted);
+}
+
+code {
+    padding: 0.05rem 0.3rem;
+    border-radius: 0.25rem;
+    background: #0a0a0a;
+    color: var(--primary);
+    font-size: 0.85em;
+}
+
+/* Buttons: medium semi-round = rounded-xl, px-5 py-2, font-medium */
+button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0.5rem 1.25rem;
+    border: 1px solid transparent;
+    border-radius: 0.75rem;
+    font: inherit;
+    font-size: 0.95rem;
+    font-weight: 500;
+    cursor: pointer;
+    transition: background-color 0.15s, color 0.15s;
+}
+
+    button:focus-visible {
+        outline: 2px solid var(--primary);
+        outline-offset: 2px;
+    }
+
+    button:disabled {
+        opacity: 0.5;
+        cursor: not-allowed;
+    }
+
+/* filled primary */
+.primary {
+    background: var(--primary);
+    color: var(--on-primary);
+}
+
+    .primary:not(:disabled):hover {
+        background: var(--primary-hover);
+    }
+
+/* outline primary: border + 10% tint */
+.secondary {
+    border-color: var(--primary);
+    background: rgba(172, 203, 250, 0.1);
+    color: var(--primary);
+}
+
+    .secondary:not(:disabled):hover {
+        background: rgba(172, 203, 250, 0.2);
+    }
+
+/* ghost primary */
+.link {
+    background: transparent;
+    color: var(--primary);
+}
+
+    .link:not(:disabled):hover {
+        background: rgba(172, 203, 250, 0.15);
+    }
+
+.actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.6rem;
+}
+
+/* Alerts: Immich Card colors */
+.result {
+    margin: 1.25rem 0 0;
+    padding: 0.85rem 1rem;
+    border-radius: 0.75rem;
+}
+
+    .result.ok {
+        background: var(--success-bg);
+        color: var(--success-fg);
+    }
+
+    .result.error {
+        background: var(--danger-bg);
+        color: var(--danger-fg);
+    }
+
+/* Album picker */
+
+.albums {
+    margin: 0 0 1rem;
+    padding: 0;
+    list-style: none;
+    max-height: 24rem;
+    overflow-y: auto;
+    border: 1px solid var(--border);
+    border-radius: 0.75rem;
+    background: var(--bg);
+    scrollbar-width: thin;
+}
+
+    .albums li + li {
+        border-top: 1px solid var(--border);
+    }
+
+.album {
+    display: flex;
+    align-items: center;
+    margin: 0;
+    padding: 0.75rem 1rem;
+    font-weight: normal;
+    color: var(--fg);
+    cursor: pointer;
+    transition: background-color 0.15s;
+}
+
+    .album:hover {
+        background: rgba(172, 203, 250, 0.08);
+    }
+
+    .album input {
+        width: 1.15rem;
+        height: 1.15rem;
+        margin: 0 0.85rem 0 0;
+        flex-shrink: 0;
+        accent-color: var(--primary);
+    }
+
+.album-name {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.album-meta {
+    margin-left: 0.75rem;
+    color: var(--muted);
+    font-size: 0.85rem;
+    white-space: nowrap;
+}
+
+.frame-link {
+    margin: 1.25rem 0 0;
+}
+
+    .frame-link a {
+        color: var(--primary);
+        font-weight: 500;
+        text-decoration: none;
+    }
+
+        .frame-link a:hover {
+            text-decoration: underline;
+        }
