@@ -174,6 +174,48 @@ public sealed class CalendarAgendaBuilderTests
     }
 
     [Fact]
+    public void More_events_than_fit_are_split_into_pages_with_day_labels_repeated()
+    {
+        // Seven events on Friday (15:00 Chicago onward) and one on Saturday; three per page.
+        var occurrences = Enumerable.Range(0, 7)
+            .Select(i => Timed("home", $"Fri {i}", 2026, 10, 16, 20 + i / 2, (i % 2) * 30, 15))
+            .Append(Timed("home", "Sat", 2026, 10, 17, 20, 0, 30))
+            .ToList();
+
+        var pages = CalendarAgendaBuilder.BuildPages(occurrences, Feeds, On with { CalendarMaxEvents = 3 }, Chicago, EnUs, Now);
+
+        Assert.Equal(3, pages.Count);
+        Assert.All(pages, p => Assert.Equal(3, p.PageCount));
+        Assert.Equal([1, 2, 3], pages.Select(p => p.Page));
+        Assert.Equal(["Fri 0", "Fri 1", "Fri 2"], pages[0].Days.SelectMany(d => d.Items).Select(i => i.Title));
+        Assert.Equal(["Fri 6"], pages[2].Days[0].Items.Select(i => i.Title));
+        Assert.Equal(["Tomorrow", "Saturday, October 17"], pages[2].Days.Select(d => d.Label));
+        Assert.Equal("Tomorrow", pages[1].Days[0].Label); // Friday continues on page 2 under its own label
+    }
+
+    [Fact]
+    public void Without_rotation_only_the_first_page_exists()
+    {
+        var occurrences = Enumerable.Range(0, 5)
+            .Select(i => Timed("home", $"Event {i}", 2026, 10, 16, 20, i * 5, 5))
+            .ToList();
+
+        var pages = CalendarAgendaBuilder.BuildPages(occurrences, Feeds,
+            On with { CalendarMaxEvents = 2, CalendarRotate = false }, Chicago, EnUs, Now);
+
+        var page = Assert.Single(pages);
+        Assert.Equal(1, page.PageCount);
+        Assert.Equal(2, page.Days.Sum(d => d.Items.Count));
+    }
+
+    [Fact]
+    public void No_events_is_one_empty_page()
+    {
+        var page = Assert.Single(CalendarAgendaBuilder.BuildPages([], Feeds, On, Chicago, EnUs, Now));
+        Assert.Empty(page.Days);
+    }
+
+    [Fact]
     public void Fields_that_are_switched_off_are_left_out()
     {
         var occurrence = Timed("work", "Review", 2026, 10, 15, 18, 0, 60) with { Location = "Room 4" };

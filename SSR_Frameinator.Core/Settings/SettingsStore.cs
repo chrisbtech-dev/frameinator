@@ -73,6 +73,8 @@ public sealed class SettingsStore(string path, IDataProtectionProvider dataProte
             section["CalendarShowName"] = settings.CalendarShowName;
             section["CalendarShowColor"] = settings.CalendarShowColor;
             section["CalendarShowAllDay"] = settings.CalendarShowAllDay;
+            section["CalendarRotate"] = settings.CalendarRotate;
+            section["CalendarRotateSeconds"] = settings.CalendarRotateSeconds;
         }, cancellationToken);
     }
 

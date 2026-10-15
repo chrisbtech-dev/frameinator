@@ -93,6 +93,11 @@ A fresh **Blazor Server** photo-frame app that displays photos from an existing,
       (in-memory, refresh every 15 min, ETag, keeps last good copy). `CalendarAgendaBuilder` lays it out for both the
       frame (`GET frame/calendar?tz=`, tablet's time zone + language) and the setup preview. Step 3 styles it:
       corner, size, days ahead, max events, and which fields (time, end, location, calendar name, colour, all-day).
+      More events than "at most": `BuildPages` splits them into pages and frame.js takes turns (CalendarRotate,
+      CalendarRotateSeconds; paused with the slideshow). Each event is a dark card (no backdrop-filter: too heavy
+      for the iPad over the moving photo).
+- [x] Defaults: clock bottom left (big bold condensed system font, small raised AM/PM), photo info bottom right,
+      calendar top right
 - [x] Frame uses the saved display settings even with no photo yet, so the clock and calendar work without Immich
 - [ ] Test on the actual iPad Air 1
 

@@ -29,6 +29,8 @@ public sealed class DisplayModel
     public bool CalendarShowName { get; set; }
     public bool CalendarShowColor { get; set; }
     public bool CalendarShowAllDay { get; set; }
+    public bool CalendarRotate { get; set; }
+    public int CalendarRotateSeconds { get; set; }
 
     public static DisplayModel From(DisplaySettings settings) => new()
     {
@@ -55,6 +57,8 @@ public sealed class DisplayModel
         CalendarShowName = settings.CalendarShowName,
         CalendarShowColor = settings.CalendarShowColor,
         CalendarShowAllDay = settings.CalendarShowAllDay,
+        CalendarRotate = settings.CalendarRotate,
+        CalendarRotateSeconds = settings.CalendarRotateSeconds,
     };
 
     public DisplaySettings ToSettings() => new DisplaySettings(
@@ -80,7 +84,19 @@ public sealed class DisplayModel
         CalendarShowLocation,
         CalendarShowName,
         CalendarShowColor,
-        CalendarShowAllDay).Normalized();
+        CalendarShowAllDay,
+        CalendarRotate,
+        CalendarRotateSeconds).Normalized();
+
+    /// <summary>Choices for how long each page of events stays up.</summary>
+    public static IReadOnlyList<(int Seconds, string Label)> CalendarRotateOptions { get; } =
+    [
+        (5, "5 seconds"),
+        (10, "10 seconds"),
+        (15, "15 seconds"),
+        (30, "30 seconds"),
+        (60, "1 minute"),
+    ];
 
     /// <summary>Choices for "days ahead".</summary>
     public static IReadOnlyList<(int Days, string Label)> CalendarDayOptions { get; } =

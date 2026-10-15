@@ -54,10 +54,10 @@ public sealed class FrameService(
     public DisplaySettings GetDisplay() => displayOptions.CurrentValue.ToSettings();
 
     /// <summary>
-    /// The calendar overlay for a frame in the given time zone and language, or null when the calendar is switched
-    /// off. Never throws for calendar problems: a calendar that can't be read just contributes nothing.
+    /// The calendar overlay's pages for a frame in the given time zone and language, or null when the calendar is
+    /// switched off. Never throws for calendar problems: a calendar that can't be read just contributes nothing.
     /// </summary>
-    public async Task<CalendarAgenda?> GetCalendarAsync(TimeZoneInfo timeZone, CultureInfo culture, CancellationToken ct = default)
+    public async Task<CalendarPages?> GetCalendarAsync(TimeZoneInfo timeZone, CultureInfo culture, CancellationToken ct = default)
     {
         var display = displayOptions.CurrentValue.ToSettings();
         if (!display.ShowCalendar)
@@ -67,7 +67,8 @@ public sealed class FrameService(
 
         var occurrences = await calendars.GetOccurrencesAsync(ct);
         var feeds = calendars.Feeds.ToDictionary(f => f.Id);
-        return CalendarAgendaBuilder.Build(occurrences, feeds, display, timeZone, culture, time.GetUtcNow());
+        var pages = CalendarAgendaBuilder.BuildPages(occurrences, feeds, display, timeZone, culture, time.GetUtcNow());
+        return new CalendarPages(pages, display.CalendarRotateSeconds);
     }
 
     /// <summary>

@@ -25,14 +25,17 @@
         @if (showClock)
         {
             <div id="frame-clock" class="frame-clock">
-                <div class="frame-clock-time" style="@FontSize(ClockTimeRem, Display.ClockTimeSize)">@ClockTime</div>
+                @{ var (digits, ampm) = SplitTime(ClockTime); }
+                <div class="frame-clock-time" style="@FontSize(ClockTimeRem, Display.ClockTimeSize)"><span class="frame-clock-digits">@digits</span><span class="frame-clock-ampm">@ampm</span></div>
                 <div class="frame-clock-date" style="@FontSize(ClockDateRem, Display.ClockDateSize)">@ClockDate</div>
             </div>
         }
         @if (showCalendar)
         {
-            @* Filled by frame.js on the frame (frame/calendar, in the tablet's time zone); by the page in the preview.
-               The same markup either way: see renderCalendar in frame.js. Sized in em, like the info lines. *@
+            @* Filled by frame.js on the frame (frame/calendar, in the tablet's time zone, taking turns through the
+               pages); by the page in the preview. The same markup either way: see renderCalendar in frame.js.
+               Each event is its own dark card (calendar colour as the left stripe) so it reads on any photo.
+               Sized in em, like the info lines. *@
             <div id="frame-calendar" class="frame-calendar@(Calendar is { Days.Count: > 0 } ? "" : " empty")"
                  style="@FontSize(CalendarRem, Display.CalendarTextSize)">
                 @foreach (var day in Calendar?.Days ?? [])
@@ -42,12 +45,8 @@
                         @foreach (var item in day.Items)
                         {
                             var meta = string.Join(" · ", new[] { item.Location, item.Calendar }.Where(s => !string.IsNullOrEmpty(s)));
-                            <div class="cal-item">
+                            <div class="cal-item" style="@(item.Color is null ? null : $"border-left-color: {item.Color}")">
                                 <div class="cal-line">
-                                    @if (item.Color is not null)
-                                    {
-                                        <span class="cal-dot" style="background-color: @item.Color"></span>
-                                    }
                                     @if (item.Time is not null)
                                     {
                                         <span class="cal-time">@item.Time</span>
@@ -59,6 +58,15 @@
                                     <div class="cal-meta">@meta</div>
                                 }
                             </div>
+                        }
+                    </div>
+                }
+                @if (Calendar is { PageCount: > 1 })
+                {
+                    <div class="cal-pages">
+                        @for (var page = 1; page <= Calendar.PageCount; page++)
+                        {
+                            <span class="cal-page@(page == Calendar.Page ? " current" : "")"></span>
                         }
                     </div>
                 }
@@ -104,7 +112,7 @@
     public double Scale { get; set; } = 1;
 
     // Normal (100%) sizes. The setup page's size sliders are percentages of these.
-    private const double ClockTimeRem = 3.25;
+    private const double ClockTimeRem = 5.5;
     private const double ClockDateRem = 1.1;
     private const double InfoRem = 1.0;
     private const double CalendarRem = 1.0;
@@ -112,6 +120,23 @@
     /// <summary>Inline font-size (invariant culture: a decimal comma would break the CSS).</summary>
     private string FontSize(double baseRem, int percent) =>
         FormattableString.Invariant($"font-size: {baseRem * percent / 100.0 * Scale:0.###}rem");
+
+    /// <summary>"8:32 PM" -> ("8:32", "PM"); "20:32" -> ("20:32", ""). Same split as updateClock in frame.js.</summary>
+    private static (string Digits, string AmPm) SplitTime(string? time)
+    {
+        if (string.IsNullOrEmpty(time))
+        {
+            return ("", "");
+        }
+
+        var match = TimeParts.Match(time);
+        return match.Success
+            ? (match.Groups[2].Value, match.Groups[1].Value.Length > 0 ? match.Groups[1].Value : match.Groups[3].Value)
+            : (time, "");
+    }
+
+    private static readonly System.Text.RegularExpressions.Regex TimeParts =
+        new(@"^([^\d]*?)\s*(\d[\d:.\s]*\d)\s*(.*)$", System.Text.RegularExpressions.RegexOptions.Compiled);
 
     private static string CornerClass(FrameCorner corner) => corner switch
     {

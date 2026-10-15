@@ -31,6 +31,8 @@ public sealed class DisplayOptions
     public bool CalendarShowName { get; set; } = DisplaySettings.Default.CalendarShowName;
     public bool CalendarShowColor { get; set; } = DisplaySettings.Default.CalendarShowColor;
     public bool CalendarShowAllDay { get; set; } = DisplaySettings.Default.CalendarShowAllDay;
+    public bool CalendarRotate { get; set; } = DisplaySettings.Default.CalendarRotate;
+    public int CalendarRotateSeconds { get; set; } = DisplaySettings.DefaultCalendarRotateSeconds;
 
     public DisplaySettings ToSettings() => new DisplaySettings(
         ShowDate,
@@ -55,5 +57,7 @@ public sealed class DisplayOptions
         CalendarShowLocation,
         CalendarShowName,
         CalendarShowColor,
-        CalendarShowAllDay).Normalized();
+        CalendarShowAllDay,
+        CalendarRotate,
+        CalendarRotateSeconds).Normalized();
 }

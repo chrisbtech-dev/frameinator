@@ -6,6 +6,7 @@
 @using SSR_Frameinator.Core.Calendar
 @inject SetupService SetupService
 @inject IJSRuntime JS
+@implements IDisposable
 @inject IOptions<AccessOptions> Access
 @inject NavigationManager Nav
 
@@ -371,8 +372,24 @@
                                     <label for="calendar-max">At most</label>
                                     <input id="calendar-max" type="number" min="1" max="@DisplaySettings.MaxCalendarMaxEvents"
                                            @bind="_displayModel.CalendarMaxEvents" @bind:after="DisplayEdited" />
-                                    <span class="muted">events</span>
+                                    <span class="muted">events at a time</span>
                                 </div>
+                                <label class="option">
+                                    <input type="checkbox" @bind="_displayModel.CalendarRotate" @bind:after="DisplayEdited" />
+                                    <span>When there are more, take turns showing them</span>
+                                </label>
+                                @if (_displayModel.CalendarRotate)
+                                {
+                                    <div class="corner-pick">
+                                        <label for="calendar-rotate">Every</label>
+                                        <select id="calendar-rotate" @bind="_displayModel.CalendarRotateSeconds" @bind:after="DisplayEdited">
+                                            @foreach (var (seconds, label) in RotateOptions)
+                                            {
+                                                <option value="@seconds">@label</option>
+                                            }
+                                        </select>
+                                    </div>
+                                }
 
                                 <span class="sub-legend">For each event, show</span>
                                 <div class="option-grid">
@@ -397,7 +414,7 @@
                                     </label>
                                     <label class="option">
                                         <input type="checkbox" @bind="_displayModel.CalendarShowColor" @bind:after="DisplayEdited" />
-                                        <span>Colour dot</span>
+                                        <span>Calendar colour</span>
                                     </label>
                                     <label class="option">
                                         <input type="checkbox" @bind="_displayModel.CalendarShowAllDay" @bind:after="DisplayEdited" />
@@ -611,6 +628,8 @@
             return;
         }
 
+        _ = RunPreviewTimerAsync();
+
         try
         {
             var name = await JS.InvokeAsync<string?>("eval", "Intl.DateTimeFormat().resolvedOptions().timeZone");
@@ -770,6 +789,19 @@
 
     private static string SizeSuffix(int percent) => percent == DisplaySettings.DefaultTextSize ? "" : $" · {percent}%";
 
+    // "Every" choices, plus the saved value if it's something else (e.g. set via configuration).
+    private IEnumerable<(int Seconds, string Label)> RotateOptions =>
+        DisplayModel.CalendarRotateOptions.Any(o => o.Seconds == _displayModel!.CalendarRotateSeconds)
+            ? DisplayModel.CalendarRotateOptions
+            : DisplayModel.CalendarRotateOptions
+                .Append((Seconds: _displayModel!.CalendarRotateSeconds, Label: $"{_displayModel.CalendarRotateSeconds} seconds"))
+                .OrderBy(o => o.Seconds);
+
+    // The preview takes turns through the calendar's pages like the frame (ticked by RunPreviewTimerAsync).
+    private int _previewCalendarPage;
+    private int _previewCalendarSeconds;
+    private readonly CancellationTokenSource _disposed = new();
+
     private CalendarAgenda? PreviewCalendar(DisplaySettings settings)
     {
         if (!settings.ShowCalendar)
@@ -778,11 +810,48 @@
         }
 
         var now = DateTimeOffset.UtcNow;
-        var real = CalendarAgendaBuilder.Build(_calendarEvents, _calendarFeeds, settings, _browserTimeZone, CultureInfo.CurrentCulture, now);
-        return real.Days.Count > 0 || _calendars.Count > 0 && _calendarEvents.Count > 0
-            ? real
-            : CalendarAgendaBuilder.Build(SamplePreview.CalendarEvents(now, _browserTimeZone), SamplePreview.Calendars,
+        var pages = CalendarAgendaBuilder.BuildPages(_calendarEvents, _calendarFeeds, settings, _browserTimeZone, CultureInfo.CurrentCulture, now);
+        if (pages[0].Days.Count == 0 && !(_calendars.Count > 0 && _calendarEvents.Count > 0))
+        {
+            pages = CalendarAgendaBuilder.BuildPages(SamplePreview.CalendarEvents(now, _browserTimeZone), SamplePreview.Calendars,
                 settings, _browserTimeZone, CultureInfo.CurrentCulture, now);
+        }
+
+        return pages[_previewCalendarPage % pages.Count];
+    }
+
+    private async Task RunPreviewTimerAsync()
+    {
+        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(1));
+        try
+        {
+            while (await timer.WaitForNextTickAsync(_disposed.Token))
+            {
+                if (_displayModel is not { ShowCalendar: true, CalendarRotate: true })
+                {
+                    continue;
+                }
+
+                var seconds = (DisplaySettings.Default with { CalendarRotateSeconds = _displayModel.CalendarRotateSeconds })
+                    .Normalized().CalendarRotateSeconds;
+                if (++_previewCalendarSeconds >= seconds)
+                {
+                    _previewCalendarSeconds = 0;
+                    _previewCalendarPage++;
+                    await InvokeAsync(StateHasChanged);
+                }
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // The page was closed.
+        }
+    }
+
+    public void Dispose()
+    {
+        _disposed.Cancel();
+        _disposed.Dispose();
     }
 
 

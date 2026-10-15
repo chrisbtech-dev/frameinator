@@ -5,12 +5,28 @@ namespace SSR_Frameinator.Core.Calendar;
 
 /// <summary>
 /// Lays occurrences out the way the frame shows them: Today / Tomorrow / weekday, all-day events first, already
-/// finished events left out, at most <see cref="DisplaySettings.CalendarMaxEvents"/> in total. Used for the frame
-/// (in the tablet's time zone and language) and for the setup page's preview, so they always agree.
+/// finished events left out, <see cref="DisplaySettings.CalendarMaxEvents"/> per page. With
+/// <see cref="DisplaySettings.CalendarRotate"/> the rest go on further pages (the frame takes turns through them);
+/// without it only the first page exists. Used for the frame (in the tablet's time zone and language) and for the
+/// setup page's preview, so they always agree.
 /// </summary>
 public static class CalendarAgendaBuilder
 {
+    /// <summary>Safety cap on how many events get paged through (a busy two weeks is far less than this).</summary>
+    public const int MaxRotatingEvents = 100;
+
+    /// <summary>The first page only (what the frame shows first, and the setup preview).</summary>
     public static CalendarAgenda Build(
+        IEnumerable<CalendarOccurrence> occurrences,
+        IReadOnlyDictionary<string, CalendarFeed> feeds,
+        DisplaySettings settings,
+        TimeZoneInfo timeZone,
+        CultureInfo culture,
+        DateTimeOffset now) =>
+        BuildPages(occurrences, feeds, settings, timeZone, culture, now)[0];
+
+    /// <summary>Every page, in order; always at least one (possibly empty).</summary>
+    public static IReadOnlyList<CalendarAgenda> BuildPages(
         IEnumerable<CalendarOccurrence> occurrences,
         IReadOnlyDictionary<string, CalendarFeed> feeds,
         DisplaySettings settings,
@@ -19,6 +35,37 @@ public static class CalendarAgendaBuilder
         DateTimeOffset now)
     {
         settings = settings.Normalized();
+        var perPage = settings.CalendarMaxEvents;
+        var limit = settings.CalendarRotate ? MaxRotatingEvents : perPage;
+
+        var events = Events(occurrences, feeds, settings, timeZone, culture, now, limit);
+        if (events.Count == 0)
+        {
+            return [CalendarAgenda.Empty];
+        }
+
+        // Split the events (already in day order) into pages, regrouping each page by day.
+        var chunks = events.Chunk(perPage).ToList();
+        return chunks
+            .Select((chunk, index) => new CalendarAgenda(
+                chunk.GroupBy(e => e.Label)
+                    .Select(day => new CalendarAgendaDay(day.Key, day.Select(e => e.Item).ToList()))
+                    .ToList(),
+                index + 1,
+                chunks.Count))
+            .ToList();
+    }
+
+    /// <summary>Up to <paramref name="limit"/> events in display order, each with its day's label.</summary>
+    private static List<(string Label, CalendarAgendaItem Item)> Events(
+        IEnumerable<CalendarOccurrence> occurrences,
+        IReadOnlyDictionary<string, CalendarFeed> feeds,
+        DisplaySettings settings,
+        TimeZoneInfo timeZone,
+        CultureInfo culture,
+        DateTimeOffset now,
+        int limit)
+    {
         var localNow = TimeZoneInfo.ConvertTime(now, timeZone);
         var today = DateOnly.FromDateTime(localNow.DateTime);
 
@@ -31,33 +78,24 @@ public static class CalendarAgendaBuilder
                 LocalEnd: TimeZoneInfo.ConvertTime(o.End, timeZone)))
             .ToList();
 
-        var days = new List<CalendarAgendaDay>();
-        var remaining = settings.CalendarMaxEvents;
+        var events = new List<(string Label, CalendarAgendaItem Item)>();
 
-        for (var offset = 0; offset < settings.CalendarDays && remaining > 0; offset++)
+        for (var offset = 0; offset < settings.CalendarDays && events.Count < limit; offset++)
         {
             var date = today.AddDays(offset);
-            var onDay = items
+            var label = DayLabel(offset, date, culture);
+            events.AddRange(items
                 .Where(i => i.Occurrence.AllDay
                     ? i.Occurrence.StartDate <= date && date < i.Occurrence.EndDate
                     : ShowsOn(i.LocalStart, i.LocalEnd, date, offset == 0, localNow))
                 .OrderBy(i => i.Occurrence.AllDay ? 0 : 1)
                 .ThenBy(i => i.Occurrence.Start)
                 .ThenBy(i => i.Occurrence.Title, StringComparer.CurrentCultureIgnoreCase)
-                .Take(remaining)
-                .Select(i => Item(i.Occurrence, i.LocalStart, i.LocalEnd, date, feeds[i.Occurrence.FeedId], settings, culture))
-                .ToList();
-
-            if (onDay.Count == 0)
-            {
-                continue;
-            }
-
-            remaining -= onDay.Count;
-            days.Add(new CalendarAgendaDay(DayLabel(offset, date, culture), onDay));
+                .Take(limit - events.Count)
+                .Select(i => (label, Item(i.Occurrence, i.LocalStart, i.LocalEnd, date, feeds[i.Occurrence.FeedId], settings, culture))));
         }
 
-        return new CalendarAgenda(days);
+        return events;
     }
 
     /// <summary>

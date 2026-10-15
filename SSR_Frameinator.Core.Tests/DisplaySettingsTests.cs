@@ -19,8 +19,11 @@ public class DisplaySettingsTests
         Assert.Equal(20, settings.IntervalSeconds);
         Assert.False(settings.ShowClock);
         Assert.True(settings.BlurBackground);
-        Assert.Equal(FrameCorner.BottomLeft, settings.InfoCorner);
-        Assert.Equal(FrameCorner.TopRight, settings.ClockCorner);
+        Assert.Equal(FrameCorner.BottomRight, settings.InfoCorner);
+        Assert.Equal(FrameCorner.BottomLeft, settings.ClockCorner);
+        Assert.Equal(FrameCorner.TopRight, settings.CalendarCorner);
+        Assert.True(settings.CalendarRotate);
+        Assert.Equal(DisplaySettings.DefaultCalendarRotateSeconds, settings.CalendarRotateSeconds);
         Assert.Equal(100, settings.InfoTextSize);
         Assert.Equal(100, settings.ClockTimeSize);
         Assert.Equal(100, settings.ClockDateSize);
@@ -80,7 +83,7 @@ public class DisplaySettingsTests
             .AddInMemoryCollection(new Dictionary<string, string?>
             {
                 ["Display:ShowClock"] = "true",
-                ["Display:ClockCorner"] = "BottomRight",
+                ["Display:ClockCorner"] = "TopLeft",
                 ["Display:BlurBackground"] = "false",
             })
             .Build();
@@ -90,9 +93,9 @@ public class DisplaySettingsTests
         var settings = options.ToSettings();
 
         Assert.True(settings.ShowClock);
-        Assert.Equal(FrameCorner.BottomRight, settings.ClockCorner);
+        Assert.Equal(FrameCorner.TopLeft, settings.ClockCorner);
         Assert.False(settings.BlurBackground);
-        Assert.Equal(FrameCorner.BottomLeft, settings.InfoCorner); // untouched values keep their defaults
+        Assert.Equal(FrameCorner.BottomRight, settings.InfoCorner); // untouched values keep their defaults
     }
 
     [Fact]
@@ -103,7 +106,9 @@ public class DisplaySettingsTests
         Assert.NotEqual(baseline.ToVersion(), (baseline with { ShowClock = true }).ToVersion());
         Assert.NotEqual(baseline.ToVersion(), (baseline with { BlurBackground = false }).ToVersion());
         Assert.NotEqual(baseline.ToVersion(), (baseline with { InfoCorner = FrameCorner.TopLeft }).ToVersion());
-        Assert.NotEqual(baseline.ToVersion(), (baseline with { ClockCorner = FrameCorner.BottomLeft }).ToVersion());
+        Assert.NotEqual(baseline.ToVersion(), (baseline with { ClockCorner = FrameCorner.TopLeft }).ToVersion());
+        Assert.NotEqual(baseline.ToVersion(), (baseline with { CalendarRotate = false }).ToVersion());
+        Assert.NotEqual(baseline.ToVersion(), (baseline with { CalendarRotateSeconds = 30 }).ToVersion());
         Assert.NotEqual(baseline.ToVersion(), (baseline with { InfoTextSize = 120 }).ToVersion());
         Assert.NotEqual(baseline.ToVersion(), (baseline with { ClockTimeSize = 120 }).ToVersion());
         Assert.NotEqual(baseline.ToVersion(), (baseline with { ClockDateSize = 120 }).ToVersion());

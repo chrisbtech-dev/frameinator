@@ -92,8 +92,13 @@
         if (!clockBox) { return; }
         // The tablet's own time zone and language; Intl options are supported back to Safari 10.
         var now = new Date();
-        clockBox.querySelector('.frame-clock-time').textContent =
-            now.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+        // "8:32 PM" -> big "8:32" + small "PM" (some languages put it first: "午後 8:32"). Same split as FrameWidgets.
+        var time = now.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+        var match = /^([^\d]*?)\s*(\d[\d:.\s]*\d)\s*(.*)$/.exec(time);
+        var digits = match ? match[2] : time;
+        var suffix = match ? (match[1] || match[3]) : '';
+        clockBox.querySelector('.frame-clock-digits').textContent = digits;
+        clockBox.querySelector('.frame-clock-ampm').textContent = suffix;
         clockBox.querySelector('.frame-clock-date').textContent =
             now.toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' });
     }
@@ -114,7 +119,8 @@
         return node;
     }
 
-    // Same markup as FrameWidgets.razor renders for the setup preview.
+    // Same markup as FrameWidgets.razor renders for the setup preview: one card per event, the calendar's colour
+    // as the card's left stripe, and page dots when there's more than one page.
     function renderCalendar(agenda) {
         while (calendarBox.firstChild) { calendarBox.removeChild(calendarBox.firstChild); }
         var days = agenda && agenda.days ? agenda.days : [];
@@ -124,12 +130,8 @@
             for (var i = 0; i < days[d].items.length; i++) {
                 var item = days[d].items[i];
                 var row = el('div', 'cal-item');
+                if (item.color) { row.style.borderLeftColor = item.color; }
                 var line = el('div', 'cal-line');
-                if (item.color) {
-                    var dot = el('span', 'cal-dot');
-                    dot.style.backgroundColor = item.color;
-                    line.appendChild(dot);
-                }
                 if (item.time) { line.appendChild(el('span', 'cal-time', item.time)); }
                 line.appendChild(el('span', 'cal-title', item.title));
                 row.appendChild(line);
@@ -141,7 +143,42 @@
             }
             calendarBox.appendChild(day);
         }
+        if (agenda && agenda.pageCount > 1) {
+            var dots = el('div', 'cal-pages');
+            for (var p = 1; p <= agenda.pageCount; p++) {
+                dots.appendChild(el('span', p === agenda.page ? 'cal-page current' : 'cal-page'));
+            }
+            calendarBox.appendChild(dots);
+        }
         if (days.length) { calendarBox.classList.remove('empty'); } else { calendarBox.classList.add('empty'); }
+    }
+
+    // More events than fit: the server sends them as pages, and the frame takes turns through them.
+    var calendarPages = [];
+    var calendarPage = 0;
+    var calendarSeconds = 10;
+    var calendarTurnTimer = null;
+
+    function showCalendarPage(fade) {
+        var agenda = calendarPages.length ? calendarPages[calendarPage] : null;
+        if (!fade) { renderCalendar(agenda); return; }
+        calendarBox.classList.add('hiding');
+        setTimeout(function () {
+            renderCalendar(agenda);
+            calendarBox.classList.remove('hiding');
+        }, infoFadeMs);
+    }
+
+    function scheduleCalendarTurn() {
+        clearTimeout(calendarTurnTimer);
+        calendarTurnTimer = setTimeout(function () {
+            // Paused (middle tap): the page stays put too.
+            if (calendarPages.length > 1 && !paused) {
+                calendarPage = (calendarPage + 1) % calendarPages.length;
+                showCalendarPage(true);
+            }
+            scheduleCalendarTurn();
+        }, calendarSeconds * 1000);
     }
 
     function updateCalendar() {
@@ -151,11 +188,18 @@
         xhr.timeout = 30000;
         xhr.onreadystatechange = function () {
             if (xhr.readyState !== 4) { return; }
-            if (xhr.status === 204) { renderCalendar(null); return; }
+            if (xhr.status === 204) { calendarPages = []; renderCalendar(null); return; }
             if (xhr.status !== 200) { return; } // keep showing what we had
-            var agenda = null;
-            try { agenda = JSON.parse(xhr.responseText); } catch (e) { return; }
-            renderCalendar(agenda);
+            var data = null;
+            try { data = JSON.parse(xhr.responseText); } catch (e) { return; }
+            if (!data) { return; }
+
+            var first = !calendarTurnTimer;
+            calendarPages = data.pages || [];
+            calendarSeconds = data.seconds || 10;
+            if (calendarPage >= calendarPages.length) { calendarPage = 0; }
+            showCalendarPage(false); // the same page, refreshed (finished events drop off)
+            if (first) { scheduleCalendarTurn(); }
         };
         xhr.send();
     }
