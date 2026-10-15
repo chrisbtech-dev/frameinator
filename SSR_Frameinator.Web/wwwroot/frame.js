@@ -26,6 +26,16 @@
     var calendarBox = document.getElementById('frame-calendar');
     var toast = document.getElementById('frame-toast');
 
+    // Opened as /?key=... (access key): send it with every request too. Inside another page (an iCUE widget, an
+    // iframe) the browser often won't send the access-key cookie, and without the key the photos would fail.
+    var keyMatch = /[?&]key=([^&#]*)/.exec(window.location.search);
+    var keyParam = keyMatch ? keyMatch[1] : '';
+
+    function withKey(url) {
+        if (!keyParam || /[?&]key=/.test(url)) { return url; }
+        return url + (url.indexOf('?') < 0 ? '?' : '&') + 'key=' + keyParam;
+    }
+
     var fadeMs = 1500;          // matches the .frame-slide opacity transition in app.css
     var infoFadeMs = 400;       // matches .frame-info's transition
     var maxHistory = 50;        // how far "previous" can go back
@@ -124,7 +134,7 @@
     function calendarUrl() {
         var tz = '';
         try { tz = Intl.DateTimeFormat().resolvedOptions().timeZone || ''; } catch (e) { tz = ''; }
-        return 'frame/calendar?tz=' + encodeURIComponent(tz) + '&off=' + new Date().getTimezoneOffset();
+        return withKey('frame/calendar?tz=' + encodeURIComponent(tz) + '&off=' + new Date().getTimezoneOffset());
     }
 
     function el(tag, className, text) {
@@ -301,7 +311,7 @@
     function fetchNext() {
         busy = true;
         var xhr = new XMLHttpRequest();
-        xhr.open('GET', 'frame/next', true);
+        xhr.open('GET', withKey('frame/next'), true);
         xhr.timeout = 15000;
         xhr.onreadystatechange = function () {
             if (xhr.readyState !== 4) { return; }
@@ -319,7 +329,7 @@
                 return;
             }
 
-            remember({ src: data.src, info: data.info || null });
+            remember({ src: withKey(data.src), info: data.info || null });
             display(history[index]);
         };
         xhr.send();

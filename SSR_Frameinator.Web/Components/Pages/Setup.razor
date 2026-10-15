@@ -486,10 +486,15 @@
                 }
             </section>
 
-            @* Facts the app knows for certain about how it's protected, plus warnings for the risky combinations.
-               See README "Security" and "Behind a reverse proxy". *@
+            @* Administration: facts the app knows for certain about how it's running and protected, warnings for the
+               risky combinations, and how to change each one (they're server settings, not things this page can
+               change). See README "Security" and "Behind a reverse proxy". *@
             <section class="card security">
-                <h2>Security</h2>
+                <h2>Administration</h2>
+                <p class="intro">
+                    How this Frameinator is running and protected. These are server settings: change them in the
+                    <code>docker-compose.yml</code> or <code>.env</code> next to it, then run <code>docker compose up -d</code>.
+                </p>
 
                 @if (_connection.ViaProxy && !Access.Value.Enabled)
                 {
@@ -508,6 +513,17 @@
                 }
 
                 <dl class="security-list">
+                    <dt>Version</dt>
+                    <dd>
+                        <span>Frameinator @AppVersion.Display</span>
+                        <details class="how-to">
+                            <summary>How to update</summary>
+                            <p>In the folder with <code>docker-compose.yml</code>:</p>
+                            <pre>docker compose pull && docker compose up -d</pre>
+                            <p>Frames pick up the new version by themselves within a photo or two; nothing to do on the tablet.</p>
+                        </details>
+                    </dd>
+
                     <dt>Frame access key</dt>
                     <dd>
                         @if (Access.Value.Enabled)
@@ -518,6 +534,33 @@
                         {
                             <span class="warn">Off</span> <span class="muted">· anyone who can reach the frame can see its photos; fine on a home network</span>
                         }
+                        <details class="how-to">
+                            <summary>@(Access.Value.Enabled ? "How to change or turn it off" : "How to turn it on")</summary>
+                            <p>Needed before the frame is reachable from the internet (e.g. through Nginx Proxy Manager).</p>
+                            <ol>
+                                <li>
+                                    Make a long random key:
+                                    <button type="button" class="link inline" @onclick="GenerateAccessKey">Generate one</button>
+                                    @if (_generatedKey is not null)
+                                    {
+                                        <pre>FRAMEINATOR_ACCESS_KEY=@_generatedKey</pre>
+                                        <span class="muted">Only shown here, never saved by this page.</span>
+                                    }
+                                    else
+                                    {
+                                        <span class="muted">(or on the server: <code>openssl rand -hex 16</code>)</span>
+                                    }
+                                </li>
+                                <li>Put that line in the <code>.env</code> file next to <code>docker-compose.yml</code> (create it if needed).</li>
+                                <li>Run <code>docker compose up -d</code>.</li>
+                                <li>
+                                    Open the frame once with the key: <code>https://your-address/?key=…</code>. This page shows the
+                                    exact link (under step 3) once the key is on. On an iPad home-screen icon, remove the icon and add
+                                    it again from that link: the key has to be part of it.
+                                </li>
+                            </ol>
+                            <p>To turn it off, remove the line from <code>.env</code> and run <code>docker compose up -d</code>.</p>
+                        </details>
                     </dd>
 
                     <dt>Setup page reachable from</dt>
@@ -529,7 +572,38 @@
                         else
                         {
                             <span class="good">Your local network only</span>
+                            <span class="muted">· from outside, /setup doesn't exist</span>
                         }
+                        <details class="how-to">
+                            <summary>@(SetupOptions.Value.AllowRemote ? "How to keep it local again" : "How to allow it from outside")</summary>
+                            @if (SetupOptions.Value.AllowRemote)
+                            {
+                                <p>
+                                    Remove <code>Setup__AllowRemote</code> from the <code>environment:</code> section of
+                                    <code>docker-compose.yml</code> and run <code>docker compose up -d</code>.
+                                </p>
+                            }
+                            else
+                            {
+                                <p>Only do this with a login in front of /setup at the reverse proxy; the PIN alone isn't enough.</p>
+                                <ol>
+                                    <li>
+                                        In Nginx Proxy Manager: <strong>Access Lists → Add Access List</strong>, add a user and password
+                                        under <strong>Authorization</strong>, save.
+                                    </li>
+                                    <li>
+                                        Give /setup and /_blazor that login without putting it on the frame (a tablet on a wall can't
+                                        type a password): a second proxy host for setup with the Access List selected, or custom
+                                        locations for <code>/setup</code> and <code>/_blazor</code>. Turn on <strong>Websockets Support</strong>.
+                                    </li>
+                                    <li>
+                                        In <code>docker-compose.yml</code>, under <code>environment:</code>, add
+                                        <pre>Setup__AllowRemote: "true"</pre>
+                                        and run <code>docker compose up -d</code>.
+                                    </li>
+                                </ol>
+                            }
+                        </details>
                     </dd>
 
                     <dt>Setup PIN</dt>
@@ -542,6 +616,26 @@
                         {
                             <span>Generated</span> <span class="muted">· stored only as a one-way hash</span>
                         }
+                        <details class="how-to">
+                            <summary>How to change it</summary>
+                            @if (SetupOptions.Value.IsCustom)
+                            {
+                                <p>
+                                    Edit <code>Setup__Pin</code> in the <code>environment:</code> section of
+                                    <code>docker-compose.yml</code> and run <code>docker compose up -d</code>. Remove it to go back
+                                    to a generated PIN.
+                                </p>
+                            }
+                            else
+                            {
+                                <p>A new random PIN (the old one stops working right away; no restart):</p>
+                                <pre>docker compose exec frameinator dotnet SSR_Frameinator.Web.dll --reset-pin</pre>
+                                <p>
+                                    Or choose your own: in <code>docker-compose.yml</code>, under <code>environment:</code>, add
+                                    <code>Setup__Pin: "your PIN"</code> and run <code>docker compose up -d</code>.
+                                </p>
+                            }
+                        </details>
                     </dd>
 
                     <dt>This connection</dt>
@@ -555,14 +649,43 @@
                             <span class="warn">HTTP, not encrypted</span>
                             <span class="muted">· the PIN and API key cross your network as plain text; fine at home, use HTTPS through a proxy elsewhere</span>
                         }
+                        <details class="how-to">
+                            <summary>How to use HTTPS</summary>
+                            <p>Through a reverse proxy with a certificate, e.g. Nginx Proxy Manager:</p>
+                            <ol>
+                                <li>
+                                    <strong>Hosts → Proxy Hosts → Add</strong>: your domain name, scheme <code>http</code>, this
+                                    server's address and port <code>8777</code> (or <code>frameinator</code> and <code>8080</code>
+                                    when the proxy is on the same Docker network).
+                                </li>
+                                <li><strong>SSL</strong> tab: request a Let's Encrypt certificate, turn on <strong>Force SSL</strong>.</li>
+                                <li>Set a frame access key (above) before the address is reachable from the internet.</li>
+                            </ol>
+                            <p>On your home network, plain HTTP to <code>http://server:8777</code> is fine.</p>
+                        </details>
                     </dd>
 
                     <dt>Saved secrets</dt>
-                    <dd class="muted">
-                        The Immich API key and calendar links are encrypted in <code>settings.json</code>, but the keys to
-                        them are in the same data folder: they keep a copied settings file unreadable, not someone with
-                        access to the server's data. A dedicated Immich user that only has the frame's albums limits what
-                        the API key can see.
+                    <dd>
+                        <span class="muted">
+                            The Immich API key and calendar links are encrypted in <code>settings.json</code>, but the keys to
+                            them are in the same data folder: they keep a copied settings file unreadable, not someone with
+                            access to the server's data. Keep the data volume and its backups private.
+                        </span>
+                        <details class="how-to">
+                            <summary>How to limit what the API key can see</summary>
+                            <p>Give the frame its own Immich user that only has the frame's albums:</p>
+                            <ol>
+                                <li>In Immich, as an admin: <strong>Administration → Users → Create user</strong> (e.g. "frame").</li>
+                                <li>Share the albums for the frame with that user (open the album → <strong>Share</strong> → add the user).</li>
+                                <li>
+                                    Sign in to Immich as the frame user: <strong>Account Settings → API Keys → New API Key</strong> with
+                                    <code>album.read</code>, <code>asset.read</code> and <code>asset.view</code>.
+                                </li>
+                                <li>Here, in step 1: <strong>Change connection</strong>, paste the new key, test and save.</li>
+                            </ol>
+                            <p>A leaked key then shows only those albums, and it can never change or delete anything.</p>
+                        </details>
                     </dd>
                 </dl>
             </section>
@@ -681,6 +804,12 @@
     private sealed record ConnectionFacts(bool ViaProxy, bool Https, bool Local);
 
     private ConnectionFacts _connection = new(false, false, true);
+
+    // Administration: a suggested access key, only displayed (the key itself is a server setting in .env).
+    private string? _generatedKey;
+
+    private void GenerateAccessKey() =>
+        _generatedKey = Convert.ToHexStringLower(System.Security.Cryptography.RandomNumberGenerator.GetBytes(16));
 
     private void ReadConnection()
     {

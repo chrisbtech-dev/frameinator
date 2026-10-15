@@ -75,6 +75,11 @@ A fresh **Blazor Server** photo-frame app that displays photos from an existing,
       Forwarded headers trusted only from local-network proxies, one hop (Program.cs PostConfigure; works with or
       without ASPNETCORE_FORWARDEDHEADERS_ENABLED). Setup page "Security" section reports the real state and warns
       (proxy without access key, remote setup from outside). Docs say plainly that saved secrets are only as safe as /data.
+- [x] Setup page "Administration" section (was "Security"): status rows with "How to…" steps per setting, version,
+      and a generate-an-access-key helper (display only)
+- [x] Frame embeddable (iCUE widget, iframes): `FrameEmbeddingMiddleware` drops X-Frame-Options / CSP
+      frame-ancestors for `/` and `/frame/*` only (setup keeps them). frame.js and Home.razor carry `?key=` onto
+      frame/next, frame/calendar and image URLs, since embedded pages often don't get the access-key cookie
 - [x] Frame hardening: `v` includes the app build (tablets reload on a new release), nightly reload ~3 a.m.,
       `/frame/image` serves only pool/recently-served IDs, empty pools retried after a minute, calendar downloads
       time out after 60 s including the body

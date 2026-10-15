@@ -114,6 +114,14 @@
         }
 
         _slide = FrameSlide.From(next, FrameCulture.FromRequest(HttpContext.Request));
+
+        // Opened as /?key=...: put the key on the first photo too. Shown inside another page (an iCUE widget, an
+        // iframe), the browser often won't send the access-key cookie, so the key has to travel with each request.
+        // frame.js does the same for everything after this one.
+        if (HttpContext.Request.Query[Access.AccessKeyMiddleware.QueryName].ToString() is { Length: > 0 } key)
+        {
+            _slide = _slide with { Src = $"{_slide.Src}?{Access.AccessKeyMiddleware.QueryName}={Uri.EscapeDataString(key)}" };
+        }
         _display = next.Display;
         _version = _slide.V;
         _infoJson = _slide.Info is null ? "" : JsonSerializer.Serialize(_slide.Info, JsonSerializerOptions.Web);

@@ -90,6 +90,9 @@ app.UseStatusCodePagesWithReExecute("/not-found", createScopeForStatusCodePages:
 
 // The setup page only exists for the local network unless Setup__AllowRemote is on (a plain "not found" otherwise).
 app.UseMiddleware<SetupNetworkMiddleware>();
+
+// The frame (not /setup) may be shown inside other pages, e.g. an iCUE web widget.
+app.UseMiddleware<FrameEmbeddingMiddleware>();
 // No HTTPS redirection/HSTS: the kiosk tablet hits this over plain HTTP on the LAN,
 // and an old iPad can't be made to trust a self-signed or dev cert easily.
 

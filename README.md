@@ -79,8 +79,9 @@ What Frameinator protects, and what it doesn't:
 - **Plain HTTP on a home network** means the PIN and API key cross it unencrypted when you use the setup page.
   That's usually fine at home; through a reverse proxy, use HTTPS.
 
-The setup page's **Security** section shows how your installation is set up and warns about risky combinations
-(for example a reverse proxy in front of a frame without an access key).
+The setup page's **Administration** section shows how your installation is set up, warns about risky
+combinations (for example a reverse proxy in front of a frame without an access key), and explains how to change
+each setting.
 
 ### Behind a reverse proxy (e.g. Nginx Proxy Manager)
 
@@ -147,6 +148,17 @@ calendar's `webcal://` link) and Outlook (a published calendar's ICS link). The 
 many days and events to show, and which details each event shows. The links are saved with the other settings
 (encrypted like the API key; see [Security](#security)) and never reach the tablet; Frameinator's server needs
 internet access to download them (every 15 minutes).
+
+### Inside another page (iCUE, dashboards)
+
+The frame can be shown inside other pages, such as a Corsair iCUE web widget or a dashboard's iframe (the setup
+page can't, so no other site can overlay the PIN form). Use the frame's address, with `?key=…` if you've set an
+access key: the frame passes the key along with its own requests, because embedded pages often don't get cookies.
+
+Many of these widgets only accept `https://` addresses. You don't have to expose Frameinator to the internet for
+that: give it a name on your own domain in Nginx Proxy Manager, get the certificate with a **DNS challenge**
+(e.g. Cloudflare, on the SSL tab), and point that name at the proxy's address on your home network (a DNS record
+with the private address, or your router's local DNS). The certificate is real, but the address only works at home.
 
 ### Tablet tips
 
