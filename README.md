@@ -5,6 +5,7 @@ than Safari 12 (an iPad Air 1 from 2013 works), and everything else happens on y
 sees your Immich address or API key.
 
 - Photos from the Immich albums you pick (or your whole library), shuffled, every photo once before repeats
+- New photos added to those albums show up next (checked every 15 minutes by default, or on demand)
 - Slow zoom and pan, crossfades, and a blurred background behind photos that don't fill the screen
 - Optional date taken, location, description and a clock, each placed in the corner you choose
 - Optional upcoming events from your calendars (Google, iCloud, Outlook or any iCal link), styled your way

@@ -951,3 +951,23 @@ h3 {
     padding: 0.1rem 0.4rem;
     font-size: 0.88rem;
 }
+
+/* Step 2: checking for new photos */
+
+.photo-refresh {
+    margin-top: 1.5rem;
+    padding-top: 1.25rem;
+    border-top: 1px solid var(--border);
+}
+
+    .photo-refresh .corner-pick label {
+        min-width: 10rem;
+    }
+
+    .photo-refresh .actions {
+        margin-top: 0.75rem;
+    }
+
+    .photo-refresh .result {
+        margin-top: 0.75rem;
+    }

@@ -80,6 +80,9 @@ A fresh **Blazor Server** photo-frame app that displays photos from an existing,
 - [x] Frame embeddable (iCUE widget, iframes): `FrameEmbeddingMiddleware` drops X-Frame-Options / CSP
       frame-ancestors for `/` and `/frame/*` only (setup keeps them). frame.js and Home.razor carry `?key=` onto
       frame/next, frame/calendar and image URLs, since embedded pages often don't get the access-key cookie
+- [x] New photos: albums re-checked every `Immich:RefreshMinutes` (setup step 2, 15 min–24 h, default 15) plus
+      "Check now" (`IPhotoPool.RefreshNowAsync`). A refresh of the same albums keeps the cycle: shown photos stay
+      shown, newly found ones come next, then the rest (`PhotoPoolService.Refreshed`)
 - [x] Frame hardening: `v` includes the app build (tablets reload on a new release), nightly reload ~3 a.m.,
       `/frame/image` serves only pool/recently-served IDs, empty pools retried after a minute, calendar downloads
       time out after 60 s including the body

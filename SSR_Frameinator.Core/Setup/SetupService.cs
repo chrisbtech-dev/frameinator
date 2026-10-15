@@ -173,6 +173,31 @@ public sealed class SetupService(
         return null;
     }
 
+    /// <summary>How often the albums are checked for new photos, in minutes.</summary>
+    public int GetPhotoRefreshMinutes() => ImmichOptions.ClampRefreshMinutes(immichOptions.CurrentValue.RefreshMinutes);
+
+    /// <summary>The photo pool's size and when it was last checked, for step 2.</summary>
+    public PhotoPoolStatus GetPhotoPoolStatus() => pool.GetStatus();
+
+    /// <summary>Saves how often to check the albums (clamped to 15 min–24 h). Returns null on success, otherwise an error.</summary>
+    public async Task<string?> SavePhotoRefreshAsync(string? pin, int minutes, CancellationToken ct = default)
+    {
+        if (Authorize(pin) is { } denied)
+        {
+            return denied;
+        }
+
+        await store.SavePhotoRefreshAsync(minutes, ct);
+        ReloadNow();
+        return null;
+    }
+
+    /// <summary>Checks the albums for new photos right away; the new ones are shown next.</summary>
+    public async Task<PhotoPoolRefresh> RefreshPhotosAsync(string? pin, CancellationToken ct = default) =>
+        Authorize(pin) is { } denied
+            ? new PhotoPoolRefresh(false, denied)
+            : await pool.RefreshNowAsync(ct);
+
     /// <summary>Saves display settings (interval and text sizes are clamped). Returns null on success, otherwise an error.</summary>
     public async Task<string?> SaveDisplayAsync(string? pin, DisplaySettings settings, CancellationToken ct = default)
     {

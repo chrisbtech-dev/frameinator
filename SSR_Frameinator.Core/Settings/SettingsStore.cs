@@ -45,6 +45,13 @@ public sealed class SettingsStore(string path, IDataProtectionProvider dataProte
             immich["AlbumIds"] = new JsonArray(albumIds.Select(id => (JsonNode)JsonValue.Create(id)!).ToArray());
         }, cancellationToken);
 
+    /// <summary>Saves how often the albums are checked for new photos (minutes, clamped to 15 min–24 h).</summary>
+    public Task SavePhotoRefreshAsync(int minutes, CancellationToken cancellationToken = default) =>
+        UpdateImmichSectionAsync(immich =>
+        {
+            immich["RefreshMinutes"] = Immich.ImmichOptions.ClampRefreshMinutes(minutes);
+        }, cancellationToken);
+
     public Task SaveDisplayAsync(DisplaySettings display, CancellationToken cancellationToken = default)
     {
         var settings = display.Normalized(); // interval and text sizes clamped on save

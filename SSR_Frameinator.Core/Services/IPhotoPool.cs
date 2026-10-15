@@ -22,7 +22,16 @@ public interface IPhotoPool
     Task<bool> IsAllowedAsync(string assetId, CancellationToken ct = default);
 
     PhotoPoolStatus GetStatus();
+
+    /// <summary>
+    /// Checks the albums right away (the setup page's "Check now"), instead of waiting for the refresh interval.
+    /// Newly found photos are shown next.
+    /// </summary>
+    Task<PhotoPoolRefresh> RefreshNowAsync(CancellationToken ct = default);
 }
+
+/// <param name="Added">Photos that weren't in the pool before this check.</param>
+public sealed record PhotoPoolRefresh(bool Ok, string Message, int Count = 0, int Added = 0);
 
 /// <param name="Count">Photos in the pool.</param>
 /// <param name="Served">Photos shown so far in the current cycle.</param>

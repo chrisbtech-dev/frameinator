@@ -18,6 +18,19 @@ public sealed class ImmichOptions
     /// <summary>Albums to show. Empty means "use the default pool".</summary>
     public List<string> AlbumIds { get; set; } = [];
 
+    public const int DefaultRefreshMinutes = 15;
+    public const int MinRefreshMinutes = 15;
+    public const int MaxRefreshMinutes = 24 * 60;
+
+    /// <summary>How often to check the albums for added or removed photos (setup step 2). Clamped to 15 min–24 h.</summary>
+    public int RefreshMinutes { get; set; } = DefaultRefreshMinutes;
+
+    public TimeSpan RefreshInterval => TimeSpan.FromMinutes(ClampRefreshMinutes(RefreshMinutes));
+
+    /// <summary>Brings a refresh interval into range; zero/negative means "use the default".</summary>
+    public static int ClampRefreshMinutes(int minutes) =>
+        minutes <= 0 ? DefaultRefreshMinutes : Math.Clamp(minutes, MinRefreshMinutes, MaxRefreshMinutes);
+
     public bool IsConfigured => ServerUrl.Length > 0 && ApiKey.Length > 0;
 
     /// <summary>Base for Immich API calls, e.g. http://192.168.1.50:2283/ (always ends in a slash).</summary>

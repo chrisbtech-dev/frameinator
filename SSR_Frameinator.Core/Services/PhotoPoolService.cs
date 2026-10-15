@@ -11,15 +11,18 @@ namespace SSR_Frameinator.Core.Services;
 /// The pool is built lazily from <see cref="IAssetSource"/> and rebuilt when:
 /// <list type="bullet">
 /// <item>the album selection or server changes: callers wait for the new pool (old albums would be wrong);</item>
-/// <item>it's older than the refresh interval: the old pool keeps serving while a background refresh picks up
-/// newly added photos.</item>
+/// <item>it's older than the refresh interval (<see cref="ImmichOptions.RefreshMinutes"/>, set on the setup page):
+/// the old pool keeps serving while a background refresh picks up added and removed photos;</item>
+/// <item>the setup page asks for it (<see cref="RefreshNowAsync"/>).</item>
 /// </list>
+/// A refresh keeps the current cycle going: photos that weren't there before come next (shuffled among
+/// themselves), then the rest of the cycle continues where it was, so nothing already seen repeats early.
 /// If Immich can't be reached, the existing pool keeps being served and rebuilds back off for a minute,
 /// so a down server never means a blank frame or a slow request on every poll.
 /// </summary>
 public sealed class PhotoPoolService : IPhotoPool
 {
-    public static readonly TimeSpan DefaultRefreshInterval = TimeSpan.FromHours(1);
+    public static readonly TimeSpan DefaultRefreshInterval = TimeSpan.FromMinutes(ImmichOptions.DefaultRefreshMinutes);
     public static readonly TimeSpan RetryAfterFailure = TimeSpan.FromMinutes(1);
 
     private readonly Func<IAssetSource> _sourceFactory;
@@ -27,7 +30,8 @@ public sealed class PhotoPoolService : IPhotoPool
     private readonly ILogger<PhotoPoolService> _logger;
     private readonly TimeProvider _time;
     private readonly Random _random;
-    private readonly TimeSpan _refreshInterval;
+    private readonly TimeSpan? _refreshIntervalOverride; // tests; otherwise ImmichOptions.RefreshMinutes
+    private string? _lastFailure;
 
     private readonly SemaphoreSlim _rebuildLock = new(1, 1); // one Immich search at a time
     private readonly Lock _gate = new();                      // guards everything below (and _random)
@@ -59,7 +63,33 @@ public sealed class PhotoPoolService : IPhotoPool
         _logger = logger;
         _time = time ?? TimeProvider.System;
         _random = random ?? new Random();
-        _refreshInterval = refreshInterval ?? DefaultRefreshInterval;
+        _refreshIntervalOverride = refreshInterval;
+    }
+
+    private TimeSpan RefreshInterval => _refreshIntervalOverride ?? _options.CurrentValue.RefreshInterval;
+
+    public async Task<PhotoPoolRefresh> RefreshNowAsync(CancellationToken ct = default)
+    {
+        var options = _options.CurrentValue;
+        if (!options.IsConfigured)
+        {
+            return new PhotoPoolRefresh(false, "Connect to Immich first.");
+        }
+
+        var pool = await RebuildAsync(PoolKey(options), options.AlbumIds, ct, force: true);
+        if (pool is null)
+        {
+            return new PhotoPoolRefresh(false, $"Couldn't check Immich: {_lastFailure ?? "unknown error"}");
+        }
+
+        var message = pool.Added switch
+        {
+            0 => $"Checked: {Photos(pool.Ids.Count)}, nothing new.",
+            var added => $"Checked: {Photos(pool.Ids.Count)}, {added} new. The new ones are shown next.",
+        };
+        return new PhotoPoolRefresh(true, message, pool.Ids.Count, pool.Added);
+
+        static string Photos(int count) => count == 1 ? "1 photo" : $"{count} photos";
     }
 
     /// <summary>The in-flight background refresh, if any. Lets tests wait for it.</summary>
@@ -200,27 +230,27 @@ public sealed class PhotoPoolService : IPhotoPool
         }
     }
 
-    /// <summary>Builds a new pool for <paramref name="key"/>; returns null if it couldn't (or is backing off).</summary>
-    private async Task<Pool?> RebuildAsync(string key, IReadOnlyList<string> albumIds, CancellationToken ct)
+    /// <summary>
+    /// Builds a new pool for <paramref name="key"/>; returns null if it couldn't (or is backing off).
+    /// <paramref name="force"/> (the setup page's "Check now") skips the "already fresh" and back-off checks.
+    /// </summary>
+    private async Task<Pool?> RebuildAsync(string key, IReadOnlyList<string> albumIds, CancellationToken ct, bool force = false)
     {
         await _rebuildLock.WaitAsync(ct);
         try
         {
-            string? lastServed;
             lock (_gate)
             {
                 // Another caller may have rebuilt this pool while we waited for the lock.
-                if (_pool is { } current && current.Key == key && !IsExpired(current))
+                if (!force && _pool is { } current && current.Key == key && !IsExpired(current))
                 {
                     return current;
                 }
 
-                if (_failedKey == key && _time.GetUtcNow() < _retryAfter)
+                if (!force && _failedKey == key && _time.GetUtcNow() < _retryAfter)
                 {
                     return null;
                 }
-
-                lastServed = _pool?.Key == key ? _pool.LastServed : null;
             }
 
             var result = await _sourceFactory().SearchAlbumAssetAsync(albumIds, ct);
@@ -231,6 +261,7 @@ public sealed class PhotoPoolService : IPhotoPool
                 {
                     _failedKey = key;
                     _retryAfter = _time.GetUtcNow() + RetryAfterFailure;
+                    _lastFailure = result.Message;
                 }
 
                 return null;
@@ -241,21 +272,55 @@ public sealed class PhotoPoolService : IPhotoPool
                 .Distinct(StringComparer.OrdinalIgnoreCase)
                 .ToList();
 
-            var fresh = new Pool(key, ids, _time.GetUtcNow()) { LastServed = lastServed };
+            Pool fresh;
             lock (_gate)
             {
-                Shuffle(fresh.Ids, avoidFirst: lastServed);
+                fresh = _pool is { } previous && previous.Key == key
+                    ? Refreshed(previous, ids)          // same albums: keep the cycle going, new photos first
+                    : Shuffled(key, ids);              // first build, or other albums: a fresh shuffle
                 _pool = fresh;
                 _failedKey = null;
+                _lastFailure = null;
             }
 
-            _logger.LogInformation("Photo pool built with {Count} photos", ids.Count);
+            _logger.LogInformation("Photo pool built with {Count} photos ({Added} new)", ids.Count, fresh.Added);
             return fresh;
         }
         finally
         {
             _rebuildLock.Release();
         }
+    }
+
+    /// <summary>A new pool in random order. Caller holds <see cref="_gate"/>.</summary>
+    private Pool Shuffled(string key, List<string> ids)
+    {
+        var pool = new Pool(key, ids, _time.GetUtcNow());
+        Shuffle(pool.Ids, avoidFirst: null);
+        return pool;
+    }
+
+    /// <summary>
+    /// The same albums checked again: photos already shown this cycle stay "shown", photos that are new since the
+    /// last check come next (shuffled among themselves), then the rest of the cycle in its existing order. Photos
+    /// that are gone simply drop out. Caller holds <see cref="_gate"/>.
+    /// </summary>
+    private Pool Refreshed(Pool previous, List<string> ids)
+    {
+        var present = new HashSet<string>(ids, StringComparer.OrdinalIgnoreCase);
+        var known = new HashSet<string>(previous.Ids, StringComparer.OrdinalIgnoreCase);
+
+        var shown = previous.Ids.Take(previous.Position).Where(present.Contains).ToList();
+        var notYetShown = previous.Ids.Skip(previous.Position).Where(present.Contains).ToList();
+        var added = ids.Where(id => !known.Contains(id)).ToList();
+        _random.Shuffle(CollectionsMarshal.AsSpan(added));
+
+        return new Pool(previous.Key, [.. shown, .. added, .. notYetShown], _time.GetUtcNow())
+        {
+            Position = shown.Count,
+            LastServed = previous.LastServed,
+            Added = added.Count,
+        };
     }
 
     private void StartBackgroundRefresh(string key, IReadOnlyList<string> albumIds)
@@ -330,7 +395,7 @@ public sealed class PhotoPoolService : IPhotoPool
     /// photos added to a just-chosen empty album show up within a minute or so.
     /// </summary>
     private bool IsExpired(Pool pool) =>
-        _time.GetUtcNow() - pool.BuiltAt >= (pool.Ids.Count == 0 ? RetryAfterFailure : _refreshInterval);
+        _time.GetUtcNow() - pool.BuiltAt >= (pool.Ids.Count == 0 ? RetryAfterFailure : RefreshInterval);
 
     /// <summary>Identifies what a pool was built for: changing the server or album selection changes the key.</summary>
     private static string PoolKey(ImmichOptions options) =>
@@ -344,5 +409,8 @@ public sealed class PhotoPoolService : IPhotoPool
         public DateTimeOffset BuiltAt { get; } = builtAt;
         public int Position { get; set; }
         public string? LastServed { get; set; }
+
+        /// <summary>How many photos this build found that the previous one (same albums) didn't have.</summary>
+        public int Added { get; init; }
     }
 }

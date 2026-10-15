@@ -250,6 +250,34 @@
                         <p class="result @(_albumsResult.Value.Ok ? "ok" : "error")" role="status">@_albumsResult.Value.Message</p>
                     }
                 }
+
+                @* New photos: how often the albums are checked, and a way to check right now. Photos found by a
+                   check are shown next on the frame (PhotoPoolService). *@
+                @if (!_albumsLoading && _albumsError is null)
+                {
+                    <div class="photo-refresh">
+                        <div class="corner-pick">
+                            <label for="refresh-every">Check for new photos</label>
+                            <select id="refresh-every" value="@_refreshMinutes" disabled="@IsBusy" @onchange="SaveRefreshAsync">
+                                @foreach (var (minutes, label) in RefreshOptions)
+                                {
+                                    <option value="@minutes">@label</option>
+                                }
+                            </select>
+                        </div>
+                        <div class="actions">
+                            <button type="button" class="secondary" disabled="@IsBusy" @onclick="RefreshPhotosAsync">
+                                @(_busyAction == BusyAction.RefreshingPhotos ? "Checking…" : "Check now")
+                            </button>
+                            <span class="muted">@PoolStatusText</span>
+                        </div>
+                        @if (_refreshResult is not null)
+                        {
+                            <p class="result @(_refreshResult.Value.Ok ? "ok" : "error")" role="status">@_refreshResult.Value.Message</p>
+                        }
+                        <p class="hint">Photos added to the albums are shown next, then the shuffle carries on where it was.</p>
+                    </div>
+                }
             </section>
 
             <section class="card display-card">
@@ -700,6 +728,7 @@
     private enum BusyAction
     {
         None, Unlocking, Testing, SavingConnection, SavingAlbums, SavingDisplay, TestingCalendar, AddingCalendar, SavingCalendar,
+        RefreshingPhotos,
     }
 
     // Setup PIN: once set up, SetupService needs it for anything that changes settings or reads Immich data.
@@ -1417,11 +1446,78 @@
 
     // ---- Step 2: albums -------------------------------------------------------------------------
 
+    // New photos: how often to check, and the result of "Check now".
+    private int _refreshMinutes = SSR_Frameinator.Core.Immich.ImmichOptions.DefaultRefreshMinutes;
+    private (bool Ok, string Message)? _refreshResult;
+
+    private static readonly IReadOnlyList<(int Minutes, string Label)> StandardRefreshOptions =
+    [
+        (15, "Every 15 minutes"),
+        (30, "Every 30 minutes"),
+        (60, "Every hour"),
+        (180, "Every 3 hours"),
+        (360, "Every 6 hours"),
+        (720, "Every 12 hours"),
+        (1440, "Once a day"),
+    ];
+
+    // The standard choices, plus the saved value if it's something else (e.g. set via configuration).
+    private IEnumerable<(int Minutes, string Label)> RefreshOptions =>
+        StandardRefreshOptions.Any(o => o.Minutes == _refreshMinutes)
+            ? StandardRefreshOptions
+            : StandardRefreshOptions.Append((Minutes: _refreshMinutes, Label: $"Every {_refreshMinutes} minutes")).OrderBy(o => o.Minutes);
+
+    private string PoolStatusText
+    {
+        get
+        {
+            var status = SetupService.GetPhotoPoolStatus();
+            if (status.BuiltAt is not { } builtAt)
+            {
+                return "Not checked yet";
+            }
+
+            var ago = DateTimeOffset.UtcNow - builtAt;
+            var when = ago.TotalMinutes < 1 ? "just now"
+                : ago.TotalHours < 1 ? $"{(int)ago.TotalMinutes} min ago"
+                : $"{(int)ago.TotalHours} h {ago.Minutes} min ago";
+            return $"{status.Count} {(status.Count == 1 ? "photo" : "photos")} · last checked {when}";
+        }
+    }
+
+    private async Task SaveRefreshAsync(ChangeEventArgs e)
+    {
+        if (!int.TryParse(e.Value?.ToString(), out var minutes))
+        {
+            return;
+        }
+
+        var error = await SetupService.SavePhotoRefreshAsync(_pin, minutes);
+        _refreshMinutes = SetupService.GetPhotoRefreshMinutes();
+        _refreshResult = error is null ? (true, "Saved.") : (false, error);
+    }
+
+    private async Task RefreshPhotosAsync()
+    {
+        _busyAction = BusyAction.RefreshingPhotos;
+        _refreshResult = null;
+        try
+        {
+            var result = await SetupService.RefreshPhotosAsync(_pin);
+            _refreshResult = (result.Ok, result.Message);
+        }
+        finally
+        {
+            _busyAction = BusyAction.None;
+        }
+    }
+
     private async Task LoadAlbumsAsync()
     {
         _albumsLoading = true;
         _albumsError = null;
         _albumsResult = null;
+        _refreshMinutes = SetupService.GetPhotoRefreshMinutes();
 
         var (albums, error) = await SetupService.GetAlbumsAsync(_pin);
         _albumsLoading = false;

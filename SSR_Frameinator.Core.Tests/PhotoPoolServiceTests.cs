@@ -255,6 +255,83 @@ public class PhotoPoolServiceTests
         Assert.Equal(3, pool.GetStatus().Count);                  // the new photo is in now
     }
 
+    [Fact]
+    public async Task Photos_added_to_the_album_are_shown_next_and_the_cycle_carries_on()
+    {
+        _source.Ids = ["a", "b", "c", "d"];
+        var pool = CreatePool();
+        var before = await TakeAsync(pool, 2);
+
+        _source.Ids = ["a", "b", "c", "d", "new1", "new2"];
+        var refresh = await pool.RefreshNowAsync();
+        var after = await TakeAsync(pool, 4);
+
+        Assert.Equal(2, refresh.Added);
+        Assert.Equal(["new1", "new2"], after.Take(2).Order());       // the new ones come first
+        Assert.Equal(new[] { "a", "b", "c", "d" }.Except(before).Order(), after.Skip(2).Order()); // then the rest of the cycle
+        Assert.Empty(after.Intersect(before));                       // nothing already shown repeats early
+    }
+
+    [Fact]
+    public async Task Photos_removed_from_the_album_drop_out_at_the_next_check()
+    {
+        _source.Ids = ["a", "b", "c"];
+        var pool = CreatePool();
+        await pool.NextAsync();
+
+        _source.Ids = ["a", "b"];
+        await pool.RefreshNowAsync();
+
+        Assert.Equal(2, pool.GetStatus().Count);
+        Assert.DoesNotContain("c", await TakeAsync(pool, 6)); // never served again, across several cycles
+    }
+
+    [Fact]
+    public async Task Check_now_ignores_the_interval_and_reports_what_it_found()
+    {
+        _source.Ids = ["a"];
+        var pool = CreatePool();
+        await pool.NextAsync();
+
+        _source.Ids = ["a", "b"];
+        var result = await pool.RefreshNowAsync();
+
+        Assert.True(result.Ok);
+        Assert.Equal(2, result.Count);
+        Assert.Equal(2, _source.Calls);
+        Assert.Contains("1 new", result.Message);
+    }
+
+    [Theory]
+    [InlineData(0, 15)]       // unset: the default
+    [InlineData(5, 15)]       // below the minimum
+    [InlineData(180, 180)]
+    [InlineData(10_000, 1440)] // above the maximum (a day)
+    public void The_refresh_interval_is_kept_in_range(int saved, int expected)
+    {
+        Assert.Equal(expected, ImmichOptions.ClampRefreshMinutes(saved));
+    }
+
+    [Fact]
+    public async Task The_saved_refresh_interval_is_used()
+    {
+        var options = Configured();
+        options.RefreshMinutes = 180;
+        _options.CurrentValue = options;
+        _source.Ids = ["a"];
+        var pool = CreatePool();
+        await pool.NextAsync();
+
+        _time.Advance(TimeSpan.FromHours(2));
+        await pool.NextAsync();
+        Assert.Equal(1, _source.Calls); // not due yet
+
+        _time.Advance(TimeSpan.FromHours(1));
+        await pool.NextAsync();
+        await pool.BackgroundRefresh;
+        Assert.Equal(2, _source.Calls);
+    }
+
     // ---- Immich unavailable -------------------------------------------------------------------
 
     [Fact]
