@@ -12,6 +12,9 @@ public static class AppVersion
         typeof(AppVersion).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion
         ?? "0.0.0-dev";
 
+    /// <summary>The full build identity ("0.3.2+d9d5bc94bb..."): changes with every release, even a rebuilt one.</summary>
+    public static string Build => Informational;
+
     /// <summary>"0.3.2", or "dev" for a local build.</summary>
     public static string Version { get; } = VersionPart(Informational);
 

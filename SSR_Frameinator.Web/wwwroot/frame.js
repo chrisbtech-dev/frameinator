@@ -88,7 +88,22 @@
 
     // ---- Overlay: clock -----------------------------------------------------------------------
 
+    // A fresh start once a night (around 3 a.m. on the tablet's clock): long-running Safari on an old iPad slowly
+    // gathers memory from decoding photos. Checked with the clock (not one long timer), so it still happens if
+    // the tablet was asleep at 3:00.
+    var reloadAt = (function () {
+        var at = new Date();
+        at.setHours(3, Math.floor(Math.random() * 15), 0, 0);
+        if (at.getTime() <= Date.now()) { at.setDate(at.getDate() + 1); }
+        return at.getTime();
+    })();
+
+    function reloadIfDue() {
+        if (Date.now() >= reloadAt) { window.location.reload(); }
+    }
+
     function updateClock() {
+        reloadIfDue();
         if (!clockBox) { return; }
         // The tablet's own time zone and language; Intl options are supported back to Safari 10.
         var now = new Date();

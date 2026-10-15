@@ -858,3 +858,46 @@ h3 {
     font-size: 0.8rem;
     text-align: center;
 }
+
+/* Security section */
+
+.security .result {
+    margin: 0 0 1rem;
+}
+
+.security-list {
+    display: grid;
+    grid-template-columns: minmax(9rem, auto) 1fr;
+    gap: 0.6rem 1rem;
+    margin: 0;
+    font-size: 0.92rem;
+}
+
+    .security-list dt {
+        color: var(--muted);
+    }
+
+    .security-list dd {
+        margin: 0;
+    }
+
+.good {
+    color: var(--success-fg);
+    font-weight: 500;
+}
+
+.warn {
+    color: #f5c26b;
+    font-weight: 500;
+}
+
+@media (max-width: 30rem) {
+    .security-list {
+        grid-template-columns: 1fr;
+        gap: 0.15rem;
+    }
+
+        .security-list dd {
+            margin-bottom: 0.6rem;
+        }
+}

@@ -67,8 +67,17 @@ A fresh **Blazor Server** photo-frame app that displays photos from an existing,
 - [x] Test the connection live before saving (Save re-tests server-side)
 - [x] Write config out on success: `data/settings.json` (key encrypted with Data Protection, keys in `data/keys`)
 - [x] Step 2: album picker (`GET/PUT /setup/albums`), empty selection = default pool
-- [x] Lock down `/setup` after first run: setup PIN (generated, shown once, logged at every start; or `Setup__Pin`),
-      enforced in-process by `SetupService` (no setup HTTP endpoints), 5 wrong guesses = 1 minute block
+- [x] Lock down `/setup` after first run: setup PIN (generated at the first connection save and shown once, or
+      `Setup__Pin`), stored only as a PBKDF2 hash (`PinHasher`; v0.3 encrypted PINs are migrated at startup),
+      `--reset-pin` CLI. Locked whenever a PIN exists (not tied to decrypting the API key). Enforced in-process by
+      `SetupService` per device (remote address): 5 wrong = 1/5/15/60 min, plus a global cap (50 in 15 min)
+- [x] Setup only from the local network (`SetupNetworkMiddleware`, `LocalNetwork`; `Setup__AllowRemote` opts in).
+      Forwarded headers trusted only from local-network proxies, one hop (Program.cs PostConfigure; works with or
+      without ASPNETCORE_FORWARDEDHEADERS_ENABLED). Setup page "Security" section reports the real state and warns
+      (proxy without access key, remote setup from outside). Docs say plainly that saved secrets are only as safe as /data.
+- [x] Frame hardening: `v` includes the app build (tablets reload on a new release), nightly reload ~3 a.m.,
+      `/frame/image` serves only pool/recently-served IDs, empty pools retried after a minute, calendar downloads
+      time out after 60 s including the body
 - [ ] Album cover thumbnails in the picker (needs the image proxy)
 
 ### 6. Image rotation + transitions (frontend)

@@ -5,8 +5,9 @@
 # Then open http://<this-server>:8777/setup on a phone or computer to connect it to Immich,
 # and http://<this-server>:8777/ on the tablet that will be the frame.
 #
-# The setup PIN (needed to change settings once set up) is shown once at the end of setup and is
-# printed in the log at every start:  docker compose logs | grep "Setup PIN"
+# The setup PIN (needed to change settings once set up) is shown once, at the end of setup. Forgot it?
+#   docker compose exec frameinator dotnet SSR_Frameinator.Web.dll --reset-pin
+# The setup page only works from your local network (see README: Security, Behind a reverse proxy).
 #
 # To build the image from source instead of pulling it:  docker compose up -d --build
 
@@ -24,11 +25,14 @@ services:
       # is reachable from outside your network. Open the frame once as https://your-host/?key=<key>; the tablet
       # then remembers it. Use a long random value, e.g. `openssl rand -hex 16`. Empty = no key (home network).
       Access__Key: ${FRAMEINATOR_ACCESS_KEY:-}
-      # Behind a reverse proxy that terminates HTTPS: trust its X-Forwarded-Proto/For headers.
-      ASPNETCORE_FORWARDEDHEADERS_ENABLED: "true"
+      # (A reverse proxy's X-Forwarded-For/-Proto headers are trusted automatically when the proxy is on the local
+      # network; no setting needed.)
       #
       # Optional: choose your own setup PIN instead of the generated one.
       # Setup__Pin: "123456"
+      #
+      # Optional: allow /setup from outside the local network. Only with a login in front of it at the proxy.
+      # Setup__AllowRemote: "true"
       #
       # Optional: connect without the setup page (settings saved on the setup page still win).
       # Use Immich's network address, not localhost: inside a container, localhost is the container itself.

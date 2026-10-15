@@ -32,6 +32,11 @@ public sealed class PhotoPoolService : IPhotoPool
     private readonly SemaphoreSlim _rebuildLock = new(1, 1); // one Immich search at a time
     private readonly Lock _gate = new();                      // guards everything below (and _random)
 
+    // Frames keep a history of 50 photos each; this covers several frames going back after an album change.
+    private const int RecentlyServedLimit = 500;
+    private readonly HashSet<string> _recentlyServed = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Queue<string> _recentlyServedOrder = new();
+
     private Pool? _pool;
     private string? _failedKey;
     private DateTimeOffset _retryAfter;
@@ -86,7 +91,52 @@ public sealed class PhotoPoolService : IPhotoPool
         lock (_gate)
         {
             // A random pick that doesn't advance the rotation, so previews never make the frames skip photos.
-            return pool.Ids.Count == 0 ? null : pool.Ids[_random.Next(pool.Ids.Count)];
+            if (pool.Ids.Count == 0)
+            {
+                return null;
+            }
+
+            var id = pool.Ids[_random.Next(pool.Ids.Count)];
+            RememberServed(id);
+            return id;
+        }
+    }
+
+    public async Task<bool> IsAllowedAsync(string assetId, CancellationToken ct = default)
+    {
+        lock (_gate)
+        {
+            if (_recentlyServed.Contains(assetId))
+            {
+                return true;
+            }
+        }
+
+        // E.g. right after a restart, before anything was handed out: the pool itself decides.
+        var pool = await GetPoolAsync(ct);
+        if (pool is null)
+        {
+            return false;
+        }
+
+        lock (_gate)
+        {
+            return pool.Ids.Contains(assetId, StringComparer.OrdinalIgnoreCase);
+        }
+    }
+
+    /// <summary>Remembers handed-out IDs (bounded), so frames can go back through their history. Caller holds <see cref="_gate"/>.</summary>
+    private void RememberServed(string id)
+    {
+        if (!_recentlyServed.Add(id))
+        {
+            return;
+        }
+
+        _recentlyServedOrder.Enqueue(id);
+        while (_recentlyServedOrder.Count > RecentlyServedLimit)
+        {
+            _recentlyServed.Remove(_recentlyServedOrder.Dequeue());
         }
     }
 
@@ -249,6 +299,7 @@ public sealed class PhotoPoolService : IPhotoPool
 
             var id = pool.Ids[pool.Position++];
             pool.LastServed = id;
+            RememberServed(id);
             return id;
         }
     }
@@ -274,7 +325,12 @@ public sealed class PhotoPoolService : IPhotoPool
         }
     }
 
-    private bool IsExpired(Pool pool) => _time.GetUtcNow() - pool.BuiltAt >= _refreshInterval;
+    /// <summary>
+    /// Due for a rebuild. An empty pool is retried after <see cref="RetryAfterFailure"/>, not the full interval, so
+    /// photos added to a just-chosen empty album show up within a minute or so.
+    /// </summary>
+    private bool IsExpired(Pool pool) =>
+        _time.GetUtcNow() - pool.BuiltAt >= (pool.Ids.Count == 0 ? RetryAfterFailure : _refreshInterval);
 
     /// <summary>Identifies what a pool was built for: changing the server or album selection changes the key.</summary>
     private static string PoolKey(ImmichOptions options) =>

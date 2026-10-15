@@ -6,6 +6,8 @@
 @using SSR_Frameinator.Core.Calendar
 @inject SetupService SetupService
 @inject IJSRuntime JS
+@inject IHttpContextAccessor HttpContextAccessor
+@inject IOptions<SSR_Frameinator.Core.Setup.SetupOptions> SetupOptions
 @implements IDisposable
 @inject IOptions<AccessOptions> Access
 @inject NavigationManager Nav
@@ -45,8 +47,8 @@
         <section class="card">
             <h2>Setup is locked</h2>
             <p class="intro">
-                Enter the setup PIN to change Frameinator's settings. It was shown when Frameinator was first set up,
-                and it's printed in Frameinator's log every time it starts (with Docker: <code>docker compose logs</code>).
+                Enter the setup PIN to change Frameinator's settings. It was shown once, when Frameinator was first
+                set up.
             </p>
             <form class="pin-form" @onsubmit="UnlockAsync">
                 <label for="setup-pin" class="visually-hidden">Setup PIN</label>
@@ -60,6 +62,14 @@
             {
                 <p class="result error" role="alert">@_pinError</p>
             }
+            <details class="calendar-help">
+                <summary>Forgot the PIN?</summary>
+                <p class="hint">
+                    On the server running Frameinator, this prints a new one (the old one stops working):<br />
+                    <code class="frame-url">docker compose exec frameinator dotnet SSR_Frameinator.Web.dll --reset-pin</code>
+                </p>
+                <p class="hint">If the PIN was chosen with <code>Setup__Pin</code>, it's in your Docker settings.</p>
+            </details>
         </section>
     }
     else
@@ -70,8 +80,9 @@
             <section class="card pin-banner" role="status">
                 <h2>Your setup PIN: <span class="pin">@_newPin</span></h2>
                 <p>
-                    Write it down. You'll need it to change these settings later; anyone else on your network who
-                    opens this page will be asked for it. It's also printed in Frameinator's log every time it starts.
+                    Write it down: it won't be shown again (only a scrambled form of it is kept). You'll need it to
+                    change these settings later; anyone else who opens this page will be asked for it. If you lose it,
+                    you can make a new one on the server (see "Forgot the PIN?" on the locked page).
                 </p>
                 <button type="button" class="secondary" @onclick="() => _newPin = null">Got it</button>
             </section>
@@ -474,6 +485,87 @@
                     </div>
                 }
             </section>
+
+            @* Facts the app knows for certain about how it's protected, plus warnings for the risky combinations.
+               See README "Security" and "Behind a reverse proxy". *@
+            <section class="card security">
+                <h2>Security</h2>
+
+                @if (_connection.ViaProxy && !Access.Value.Enabled)
+                {
+                    <p class="result error" role="alert">
+                        This page came through a reverse proxy, but no access key is set. If the proxy is reachable from
+                        the internet, anyone with the address can see your photos. Set <code>FRAMEINATOR_ACCESS_KEY</code>
+                        before exposing Frameinator.
+                    </p>
+                }
+                @if (SetupOptions.Value.AllowRemote && !_connection.Local)
+                {
+                    <p class="result error" role="alert">
+                        You're reaching setup from outside your network. Make sure the reverse proxy asks for a login before
+                        /setup (for example an Nginx Proxy Manager Access List): the PIN shouldn't be the only thing in the way.
+                    </p>
+                }
+
+                <dl class="security-list">
+                    <dt>Frame access key</dt>
+                    <dd>
+                        @if (Access.Value.Enabled)
+                        {
+                            <span class="good">On</span> <span class="muted">· the frame, its photos and this page need the key</span>
+                        }
+                        else
+                        {
+                            <span class="warn">Off</span> <span class="muted">· anyone who can reach the frame can see its photos; fine on a home network</span>
+                        }
+                    </dd>
+
+                    <dt>Setup page reachable from</dt>
+                    <dd>
+                        @if (SetupOptions.Value.AllowRemote)
+                        {
+                            <span class="warn">Anywhere</span> <span class="muted">· <code>Setup__AllowRemote</code> is on</span>
+                        }
+                        else
+                        {
+                            <span class="good">Your local network only</span>
+                        }
+                    </dd>
+
+                    <dt>Setup PIN</dt>
+                    <dd>
+                        @if (SetupOptions.Value.IsCustom)
+                        {
+                            <span>Chosen with <code>Setup__Pin</code></span>
+                        }
+                        else
+                        {
+                            <span>Generated</span> <span class="muted">· stored only as a one-way hash</span>
+                        }
+                    </dd>
+
+                    <dt>This connection</dt>
+                    <dd>
+                        @if (_connection.Https)
+                        {
+                            <span class="good">HTTPS</span>
+                        }
+                        else
+                        {
+                            <span class="warn">HTTP, not encrypted</span>
+                            <span class="muted">· the PIN and API key cross your network as plain text; fine at home, use HTTPS through a proxy elsewhere</span>
+                        }
+                    </dd>
+
+                    <dt>Saved secrets</dt>
+                    <dd class="muted">
+                        The Immich API key and calendar links are encrypted in <code>settings.json</code>, but the keys to
+                        them are in the same data folder: they keep a copied settings file unreadable, not someone with
+                        access to the server's data. A dedicated Immich user that only has the frame's albums limits what
+                        the API key can see.
+                    </dd>
+                </dl>
+            </section>
         }
     }
 
@@ -583,8 +675,32 @@
     private string PreviewMotionStyle =>
         _displayModel is { MotionEffect: true } ? $"animation-duration: {DisplaySettings.ClampInterval(_displayModel.IntervalSeconds) + 1.5}s" : "";
 
+    /// <summary>How this page was reached, for the Security section.</summary>
+    /// <param name="ViaProxy">Through a reverse proxy (it added forwarding headers).</param>
+    /// <param name="Local">From the local network (the visitor's real address, as the proxy reported it).</param>
+    private sealed record ConnectionFacts(bool ViaProxy, bool Https, bool Local);
+
+    private ConnectionFacts _connection = new(false, false, true);
+
+    private void ReadConnection()
+    {
+        // The page's live connection; forwarding headers were already applied (Program.cs), and the originals kept
+        // as X-Original-* when they came from a trusted (local) proxy.
+        if (HttpContextAccessor.HttpContext is not { } context)
+        {
+            return;
+        }
+
+        var headers = context.Request.Headers;
+        _connection = new ConnectionFacts(
+            ViaProxy: headers.ContainsKey("X-Original-For") || headers.ContainsKey("X-Forwarded-For"),
+            Https: context.Request.IsHttps,
+            Local: LocalNetwork.Contains(context.Connection.RemoteIpAddress));
+    }
+
     protected override async Task OnInitializedAsync()
     {
+        ReadConnection();
         ResetForm();
         if (RendererInfo.IsInteractive)
         {
@@ -978,8 +1094,8 @@
                             </li>
                         </ul>
                         <p class="hint">
-                            Anyone with a secret link can read that calendar, so treat it like a password. Links are stored
-                            encrypted on this server and never sent to the frame.
+                            Anyone with a secret link can read that calendar, so treat it like a password. Links stay on this
+                            server: they're never sent to the frame.
                         </p>
                     </details>
                 </div>

@@ -48,6 +48,48 @@ public class PhotoPoolServiceTests
         Assert.Equal(1, _source.Calls);
     }
 
+    [Fact]
+    public async Task An_empty_album_is_checked_again_after_a_minute_not_an_hour()
+    {
+        _source.Ids = [];
+        var pool = CreatePool();
+        Assert.Null(await pool.NextAsync());
+
+        _source.Ids = ["a"]; // a photo is added to the album
+        _time.Advance(PhotoPoolService.RetryAfterFailure);
+        await pool.NextAsync(); // starts the background refresh
+        await pool.BackgroundRefresh;
+
+        Assert.Equal("a", await pool.NextAsync());
+    }
+
+    // ---- What the image proxy may serve -------------------------------------------------------
+
+    [Fact]
+    public async Task Only_photos_in_the_pool_are_allowed()
+    {
+        _source.Ids = ["a", "b"];
+        var pool = CreatePool();
+
+        Assert.True(await pool.IsAllowedAsync("a"));
+        Assert.True(await pool.IsAllowedAsync("B")); // IDs compare case-insensitively
+        Assert.False(await pool.IsAllowedAsync("some-other-photo-in-the-library"));
+    }
+
+    [Fact]
+    public async Task Photos_already_handed_out_stay_allowed_after_the_albums_change()
+    {
+        _source.Ids = ["old"];
+        var pool = CreatePool();
+        Assert.Equal("old", await pool.NextAsync());
+
+        _options.CurrentValue = Configured("another-album");
+        _source.Ids = ["new"];
+        Assert.Equal("new", await pool.NextAsync());
+
+        Assert.True(await pool.IsAllowedAsync("old")); // the frame can still go back to it
+    }
+
     // ---- Shuffle-bag behaviour ----------------------------------------------------------------
 
     [Fact]

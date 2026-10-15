@@ -73,10 +73,18 @@ public sealed class FrameService(
 
     /// <summary>
     /// Starts streaming a photo's preview image. The caller disposes the response (after streaming it).
-    /// A photo Immich says is gone is dropped from the pool so it isn't picked again.
+    /// Photos outside the pool are refused (404). A photo Immich says is gone is dropped from the pool so it isn't
+    /// picked again.
     /// </summary>
     public async Task<HttpResponseMessage> OpenImageAsync(string id, CancellationToken ct = default)
     {
+        // Only photos the frame was given (from the chosen albums): the API key may see the whole library, and
+        // this endpoint must not turn into a way to fetch any of it by ID.
+        if (!await pool.IsAllowedAsync(id, ct))
+        {
+            return new HttpResponseMessage(HttpStatusCode.NotFound);
+        }
+
         var response = await photos.GetPreviewAsync(new GetPreviewRequest { Id = id }, ct);
 
         if (!response.IsSuccessStatusCode)

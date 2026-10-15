@@ -58,18 +58,12 @@ public static class FrameinatorCore
         // Frame display settings (setup page step 3). All optional; ToSettings() clamps the numbers.
         builder.Services.AddOptions<DisplayOptions>().BindConfiguration("Display");
 
-        // Setup PIN: once Frameinator is configured, changing settings needs it. A PIN set via configuration
-        // (env Setup__Pin) wins; otherwise a generated one is saved (encrypted) in settings.json.
-        builder.Services.AddOptions<SetupOptions>()
-            .BindConfiguration("Setup")
-            .PostConfigure<SettingsStore>((options, store) =>
-            {
-                var custom = (options.Pin ?? "").Trim();
-                options.IsCustom = custom.Length > 0;
-                options.EffectivePin = options.IsCustom ? custom : store.UnprotectPin(options.PinProtected) ?? "";
-            });
+        // Setup PIN: once Frameinator is set up, changing settings needs it. A PIN set via configuration
+        // (env Setup__Pin) wins; otherwise a generated one is saved in settings.json as a one-way hash.
+        builder.Services.AddOptions<SetupOptions>().BindConfiguration("Setup");
         builder.Services.AddSingleton(TimeProvider.System);
         builder.Services.AddSingleton<SetupPinGuard>();
+        builder.Services.AddHttpContextAccessor(); // SetupService: which device a PIN attempt comes from
 
         // ---- Immich clients -----------------------------------------------------------------------
         // Saved-settings client: ImmichAuthHandler points it at the current server and adds the key per request.
@@ -131,13 +125,47 @@ public static class FrameinatorCore
     }
 
     /// <summary>
-    /// Makes sure a setup PIN exists before the first request, and prints it so whoever runs the server can find
-    /// it (e.g. <c>docker compose logs</c>).
+    /// Before the first request: converts an older encrypted PIN to a hash, and creates a PIN when Immich was
+    /// configured through the environment (both print the PIN once). See <see cref="SetupPinGuard.EnsurePinAsync"/>.
     /// </summary>
     public static async Task InitializeFrameinatorCoreAsync(this WebApplication app)
     {
-        var setupPin = app.Services.GetRequiredService<SetupPinGuard>();
-        await setupPin.EnsurePinAsync();
-        setupPin.LogPin();
+        await app.Services.GetRequiredService<SetupPinGuard>().EnsurePinAsync();
+    }
+
+    /// <summary>
+    /// <c>dotnet SSR_Frameinator.Web.dll --reset-pin</c> (e.g. <c>docker compose exec frameinator ...</c>): replaces
+    /// the generated setup PIN with a new one and prints it. The running app picks it up from settings.json on its
+    /// own. Returns the process exit code, or null when the argument wasn't given.
+    /// </summary>
+    public static async Task<int?> ResetPinIfRequestedAsync(string[] args)
+    {
+        if (!args.Contains("--reset-pin", StringComparer.OrdinalIgnoreCase))
+        {
+            return null;
+        }
+
+        var configuration = new ConfigurationBuilder()
+            .AddEnvironmentVariables()
+            .AddCommandLine(args.Where(a => !a.Equals("--reset-pin", StringComparison.OrdinalIgnoreCase)).ToArray())
+            .Build();
+
+        if (!string.IsNullOrWhiteSpace(configuration["Setup:Pin"]))
+        {
+            Console.WriteLine("The setup PIN is set by configuration (Setup__Pin). Change it there instead.");
+            return 1;
+        }
+
+        var dataDir = configuration["DataPath"] ?? Path.Combine(Directory.GetCurrentDirectory(), "data");
+        var settingsPath = Path.Combine(dataDir, "settings.json");
+
+        // Only the PIN hash is written, so no Data Protection keys are needed (the ephemeral provider is never used).
+        var store = new SettingsStore(settingsPath, new Microsoft.AspNetCore.DataProtection.EphemeralDataProtectionProvider());
+        var pin = SetupPinGuard.NewPin();
+        await store.SavePinHashAsync(PinHasher.Hash(pin));
+
+        Console.WriteLine($"New setup PIN: {pin}");
+        Console.WriteLine($"Saved to {settingsPath}. Frameinator picks it up within a few seconds; no restart needed.");
+        return 0;
     }
 }

@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
@@ -51,9 +52,9 @@ public sealed class SetupServiceTests : IDisposable
     [Fact]
     public async Task First_time_setup_needs_no_PIN()
     {
-        _immich.CurrentValue = new ImmichOptions(); // not configured yet
+        _immich.CurrentValue = new ImmichOptions(); // not configured yet, and no PIN created yet
 
-        var error = await CreateService().SaveDisplayAsync(null, DisplaySettings.Default);
+        var error = await CreateService(new SetupOptions()).SaveDisplayAsync(null, DisplaySettings.Default);
 
         Assert.Null(error);
         Assert.True(File.Exists(_settingsPath));
@@ -117,11 +118,11 @@ public sealed class SetupServiceTests : IDisposable
         Assert.False(service.Unlock("nope").Ok);
     }
 
-    private SetupService CreateService()
+    private SetupService CreateService(SetupOptions? setup = null)
     {
         var configuration = new ConfigurationBuilder().Build();
         var guard = new SetupPinGuard(
-            new TestOptionsMonitor<SetupOptions>(new SetupOptions { EffectivePin = Pin }),
+            new TestOptionsMonitor<SetupOptions>(setup ?? new SetupOptions { PinHash = PinHasher.Hash(Pin) }),
             _immich,
             _store,
             configuration,
@@ -141,6 +142,7 @@ public sealed class SetupServiceTests : IDisposable
                 new TestOptionsMonitor<CalendarOptions>(new CalendarOptions()),
                 _time,
                 NullLogger<CalendarService>.Instance),
+            new HttpContextAccessor(),
             configuration);
     }
 

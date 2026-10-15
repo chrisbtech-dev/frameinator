@@ -27,11 +27,18 @@ public sealed class SetupService(
     PhotoFetchService photos,
     IPhotoPool pool,
     CalendarService calendars,
+    IHttpContextAccessor httpContextAccessor,
     IConfiguration configuration)
 {
     private const int MaxAlbums = 200;
     private const int PreviewAttempts = 5;
-    private const string TooManyAttempts = "Too many wrong PINs. Wait a minute and try again.";
+    private const string TooManyAttempts = "Too many wrong PINs from this device. Wait a while and try again.";
+
+    // Which device is calling (its network address, as seen through a trusted reverse proxy), for the PIN guard's
+    // per-device limit. This service is scoped to one setup page connection, so it's read once.
+    private readonly string _client = httpContextAccessor.HttpContext?.Connection.RemoteIpAddress?.ToString() ?? "unknown";
+
+    private string Client => _client;
 
     // ---- Open (no PIN) ------------------------------------------------------------------------
 
@@ -57,7 +64,7 @@ public sealed class SetupService(
             return new SetupUnlockResponse(true, "Setup isn't locked.");
         }
 
-        return guard.Check(pin) switch
+        return guard.Check(pin, Client) switch
         {
             PinCheck.Ok => new SetupUnlockResponse(true, "Unlocked."),
             PinCheck.TooManyAttempts => new SetupUnlockResponse(false, TooManyAttempts),
@@ -103,9 +110,9 @@ public sealed class SetupService(
         await store.SaveConnectionAsync(serverUrl, apiKey, ct);
         ReloadNow();
 
-        // The very first save is when setup becomes locked: hand the generated PIN to the person doing it,
-        // once, so they can write it down. (A PIN chosen via Setup__Pin is never handed out.)
-        var newPin = firstSetup && !guard.IsCustom ? guard.Pin : null;
+        // The very first save is when setup becomes locked: create the PIN and hand it to the person doing it,
+        // once, so they can write it down. Only its hash is kept. (A PIN chosen via Setup__Pin locks from the start.)
+        var newPin = firstSetup ? await guard.CreatePinAsync(ct) : null;
 
         return test with { Message = $"Saved. {test.Message}", SetupPin = newPin };
     }
@@ -358,7 +365,7 @@ public sealed class SetupService(
             return null; // first-time setup: nothing to protect yet
         }
 
-        return guard.Check(pin) switch
+        return guard.Check(pin, Client) switch
         {
             PinCheck.Ok => null,
             PinCheck.TooManyAttempts => TooManyAttempts,

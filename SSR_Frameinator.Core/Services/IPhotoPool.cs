@@ -15,6 +15,12 @@ public interface IPhotoPool
     /// <summary>Drops an asset that turned out to be gone (e.g. its preview returned 404).</summary>
     void Remove(string assetId);
 
+    /// <summary>
+    /// Whether the frame may show this asset: it's in the pool, or was handed out recently (so a frame can still go
+    /// back to photos from before an album change). The image proxy serves nothing else.
+    /// </summary>
+    Task<bool> IsAllowedAsync(string assetId, CancellationToken ct = default);
+
     PhotoPoolStatus GetStatus();
 }
 

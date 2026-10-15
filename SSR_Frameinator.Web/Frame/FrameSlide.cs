@@ -10,11 +10,14 @@ namespace SSR_Frameinator.Web.Frame;
 /// </summary>
 /// <param name="Src">Relative image URL (proxied through this app).</param>
 /// <param name="Info">Overlay lines, or null when there's nothing to show.</param>
-/// <param name="V">Display settings version; the frame reloads itself when this changes.</param>
+/// <param name="V">
+/// App build + display settings; the frame reloads itself when this changes, so tablets pick up both new settings
+/// and a new release (its frame.js and CSS) without anyone touching them.
+/// </param>
 public sealed record FrameSlide(string Src, FrameInfo? Info, string V)
 {
     public static FrameSlide From(NextAssetResponse next, CultureInfo culture) =>
-        new(FrameEndpoints.ImagePath(next.Id), FrameInfo.From(next.Details, culture), next.Display.ToVersion());
+        new(FrameEndpoints.ImagePath(next.Id), FrameInfo.From(next.Details, culture), $"{AppVersion.Build}|{next.Display.ToVersion()}");
 }
 
 /// <summary>Display-ready overlay lines. Null lines are hidden.</summary>

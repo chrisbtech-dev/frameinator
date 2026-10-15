@@ -10,7 +10,9 @@ namespace SSR_Frameinator.Core.Settings;
 /// <summary>
 /// Reads and writes data/settings.json, the file the setup page saves to. It's loaded as a configuration
 /// source (see Program.cs), so after a save the normal IOptions machinery picks the values up.
-/// The API key is stored encrypted with Data Protection; the keys for that live in data/keys.
+/// The API key and calendar links are encrypted with Data Protection, whose keys live next to this file in data/keys:
+/// that keeps them unreadable in a copy of settings.json alone, not from someone with the whole data folder.
+/// The setup PIN is stored as a one-way hash.
 /// </summary>
 public sealed class SettingsStore(string path, IDataProtectionProvider dataProtection)
 {
@@ -94,17 +96,21 @@ public sealed class SettingsStore(string path, IDataProtectionProvider dataProte
     /// <summary>Decrypts a saved calendar link; null if it can't be decrypted.</summary>
     public string? UnprotectCalendarUrl(string? protectedValue) => TryUnprotect(_calendarProtector, protectedValue);
 
-    /// <summary>Saves the generated setup PIN (encrypted). A PIN set via configuration is never written here.</summary>
-    public Task SaveSetupPinAsync(string pin, CancellationToken cancellationToken = default) =>
+    /// <summary>
+    /// Saves the generated setup PIN's one-way hash (and drops the encrypted form older versions saved).
+    /// A PIN set via configuration is never written here.
+    /// </summary>
+    public Task SavePinHashAsync(string hash, CancellationToken cancellationToken = default) =>
         UpdateSectionAsync("Setup", section =>
         {
-            section["PinProtected"] = _pinProtector.Protect(pin);
+            section.Remove("PinProtected");
+            section["PinHash"] = hash;
         }, cancellationToken);
 
     /// <summary>Decrypts a saved key. Returns null instead of throwing if it can't (e.g. data/keys was lost).</summary>
     public string? Unprotect(string? protectedValue) => TryUnprotect(_protector, protectedValue);
 
-    /// <summary>Decrypts the saved setup PIN; null if there isn't one or it can't be decrypted.</summary>
+    /// <summary>Decrypts a setup PIN saved by v0.3 or earlier (to convert it to a hash); null if there isn't one or it can't be decrypted.</summary>
     public string? UnprotectPin(string? protectedValue) => TryUnprotect(_pinProtector, protectedValue);
 
     private static string? TryUnprotect(IDataProtector protector, string? protectedValue)

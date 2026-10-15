@@ -35,8 +35,9 @@ Then:
      HTTPS is assumed; tick **Use HTTP** for a plain-HTTP Immich on your home network. **Not `localhost`**:
      inside a container, `localhost` is the container itself.
    - Create the key in Immich under **Account Settings → API Keys** with `album.read`, `asset.read` and
-     `asset.view`.
-3. Write down the **setup PIN** shown after saving. You'll need it to change settings later.
+     `asset.view`. Best: create it for a separate Immich user that the frame's albums are shared with (see
+     [Security](#security)).
+3. Write down the **setup PIN** shown after saving. It's shown only once, and you'll need it to change settings later.
 4. Pick albums and adjust the display, then open `http://<your-server>:8777/` on the tablet.
 
 > The image is currently private: `docker login ghcr.io` with a GitHub token that has `read:packages`
@@ -45,44 +46,86 @@ Then:
 ### Setup PIN
 
 Once Frameinator is set up, changing anything on `/setup` needs the PIN, so other people on your network
-can't change your frame. It's shown once at the end of setup and printed in the log at every start:
+can't change your frame. It's shown **once**, at the end of setup (or, if you connected Immich through
+environment variables, once in the log at the first start). Only a one-way hash of it is stored.
+
+Forgot it? This prints a new one (the old one stops working; no restart needed):
 
 ```bash
-docker compose logs | grep "Setup PIN"
+docker compose exec frameinator dotnet SSR_Frameinator.Web.dll --reset-pin
 ```
 
-To choose your own, set `Setup__Pin`. Five wrong guesses block setup for a minute.
+To choose your own instead, set `Setup__Pin`. Wrong guesses block only the device making them: five in a row
+block it for 1 minute, then 5, 15 and 60 minutes for each further five. Fifty wrong guesses within 15 minutes
+from anywhere block setup for everyone for 15 minutes.
 
-### Reaching it from outside your network
+### Security
 
-By default Frameinator trusts your home network: anyone on it can see the frame. Before putting it behind a
-reverse proxy on a public hostname, set an **access key**, so nothing (the frame, your photos, or `/setup`)
-is visible without it:
+What Frameinator protects, and what it doesn't:
 
-```bash
-# .env next to docker-compose.yml
-FRAMEINATOR_ACCESS_KEY=<a long random value, e.g. from: openssl rand -hex 16>
-```
+- **The setup page only works from your local network** (private addresses, plus Tailscale-style 100.64.x.x).
+  From anywhere else `/setup` simply doesn't exist, even through a reverse proxy. To allow it, set
+  `Setup__AllowRemote=true`, and then put a login in front of `/setup` at the proxy.
+- **The setup PIN** keeps other people who can open the page (guests, kids) from changing the frame. It isn't
+  meant to stop a determined attacker on the internet; keeping setup local (above) is what does that.
+- **The access key** (optional) keeps the frame and its photos private when it's reachable from the internet.
+- **Saved secrets** (the Immich API key and calendar links) are encrypted in `settings.json`, but the keys to
+  them live in the same `/data` volume. That keeps a copied settings file unreadable; it doesn't protect against
+  anyone who can read the whole volume or the server. Treat the volume and its backups as private.
+- **Limit what the API key can see.** The key only needs read access (`album.read`, `asset.read`,
+  `asset.view`), so a leaked key can't change or delete anything, but it can see that user's photos. For the
+  smallest exposure, create a separate Immich user for the frame and share just the frame's albums with it. The
+  frame itself only ever serves photos from the chosen albums.
+- **Plain HTTP on a home network** means the PIN and API key cross it unencrypted when you use the setup page.
+  That's usually fine at home; through a reverse proxy, use HTTPS.
 
-Then open the frame once as `https://frame.example.com/?key=<your key>`. The key is remembered in a cookie, but
-keep it in the tablet's bookmark or home-screen link: on iOS, a home-screen app has its own cookies. The setup
-page shows the full link after you unlock it. Health checks and static CSS/JS stay reachable without the key;
-the setup PIN still protects changing settings.
+The setup page's **Security** section shows how your installation is set up and warns about risky combinations
+(for example a reverse proxy in front of a frame without an access key).
 
-The reverse proxy must allow **WebSockets** (the setup page uses them; in Nginx Proxy Manager, turn on
-"Websockets Support"). If the proxy runs in Docker too, either put it on the same Docker network and point it
-at `frameinator:8080` (the port inside the container), or point it at the host's address and port 8777. Set `FRAMEINATOR_BIND=127.0.0.1` when the proxy runs
-directly on the same host.
+### Behind a reverse proxy (e.g. Nginx Proxy Manager)
+
+To reach the frame from outside your network:
+
+1. **Set an access key**, so nothing (the frame, your photos) is visible without it:
+
+   ```bash
+   # .env next to docker-compose.yml
+   FRAMEINATOR_ACCESS_KEY=<a long random value, e.g. from: openssl rand -hex 16>
+   ```
+
+   Then open the frame once as `https://frame.example.com/?key=<your key>`. The key is remembered in a cookie,
+   but keep it in the tablet's bookmark or home-screen link: on iOS, a home-screen app has its own cookies. The
+   setup page shows the full link after you unlock it. Health checks and static CSS/JS stay reachable without
+   the key.
+2. **Use HTTPS** at the proxy (in Nginx Proxy Manager: the SSL tab, a Let's Encrypt certificate, "Force SSL").
+3. **Point the proxy at Frameinator**: on the same Docker network, `frameinator:8080` (the port inside the
+   container); otherwise the server's address and port 8777. Set `FRAMEINATOR_BIND=127.0.0.1` when the proxy runs
+   directly on the same host.
+4. **Keep setup local.** That's the default: through the proxy, `/setup` answers "not found" to anyone outside
+   your network, so you keep using `http://<your-server>:8777/setup` at home. You can also block it at the proxy
+   (in Nginx Proxy Manager, a custom location for `/setup` and one for `/_blazor` with `deny all;` in their
+   advanced configuration).
+5. **Only if you want setup from outside:** set `Setup__AllowRemote=true`, turn on **Websockets Support** in the
+   proxy (the setup page needs it), and put a login in front of the site or at least `/setup` and `/_blazor` (an
+   Nginx Proxy Manager Access List, or a sign-in service such as Authelia). Don't put that login in front of the
+   frame itself: a tablet on a wall can't answer a login prompt.
+
+Frameinator trusts `X-Forwarded-For`/`-Proto` only from proxies on the local network, and only the last hop.
+With two proxies in a row (for example Cloudflare in front of Nginx Proxy Manager), visitors appear as the outer
+proxy's address, so remote setup stays blocked: it fails closed. The proxy's access logs contain the frame's link
+with its key; treat them as private.
 
 ### Settings and data
 
-Everything the setup page saves (the Immich address, the API key encrypted, albums, display options and the
-PIN) lives in the `frameinator-data` volume, mounted at `/data`. Keep that volume and you keep your settings;
-delete it to start over.
+Everything the setup page saves (the Immich address, the API key and calendar links encrypted, albums, display
+options and the PIN's hash) lives in the `frameinator-data` volume, mounted at `/data`, together with the keys
+that decrypt those secrets. Keep that volume and you keep your settings; delete it to start over. Keep its
+backups private (see [Security](#security)).
 
 | Environment variable | Purpose |
 |---|---|
 | `Setup__Pin` | Your own setup PIN instead of the generated one |
+| `Setup__AllowRemote` | `true` to allow `/setup` from outside the local network (put a login in front of it) |
 | `Immich__ServerUrl`, `Immich__ApiKey` | Connect without the setup page (anything saved on the setup page wins) |
 | `Access__Key` | Access key required for everything; empty = none (home network). In compose: `FRAMEINATOR_ACCESS_KEY` |
 | `TZ` | Time zone for log timestamps only; the frame's clock uses the tablet's own time zone |
@@ -101,8 +144,9 @@ A bind mount instead of the named volume needs to be writable by the container's
 Switch on **Calendar** in the setup page's Display step and add calendar links in iCal (ICS) format; the page
 explains where to find them for Google Calendar (the calendar's **Secret address in iCal format**), iCloud (a public
 calendar's `webcal://` link) and Outlook (a published calendar's ICS link). The same panel sets its corner, size, how
-many days and events to show, and which details each event shows. The links are stored encrypted with the other settings and
-never reach the tablet; Frameinator's server needs internet access to download them (every 15 minutes).
+many days and events to show, and which details each event shows. The links are saved with the other settings
+(encrypted like the API key; see [Security](#security)) and never reach the tablet; Frameinator's server needs
+internet access to download them (every 15 minutes).
 
 ### Tablet tips
 

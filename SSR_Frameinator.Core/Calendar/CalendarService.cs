@@ -25,6 +25,7 @@ public sealed class CalendarService(
     public static readonly TimeSpan RefreshEvery = TimeSpan.FromMinutes(15);
     private static readonly TimeSpan RetryAfterFailure = TimeSpan.FromMinutes(2);
     private const long MaxBytes = 20 * 1024 * 1024; // years of history in a busy Google calendar is a few MB
+    private static readonly TimeSpan DownloadTimeout = TimeSpan.FromSeconds(60);
     private const int WindowDays = DisplaySettings.MaxCalendarDays + 2;
 
     private readonly ConcurrentDictionary<string, FeedState> _states = new();
@@ -209,9 +210,15 @@ public sealed class CalendarService(
 
     private sealed record Fetched(string? Text, string? ETag, DateTimeOffset? LastModified, bool NotModified, string? Error);
 
-    private async Task<Fetched> FetchAsync(string url, string? etag, DateTimeOffset? lastModified, CancellationToken ct)
+    private async Task<Fetched> FetchAsync(string url, string? etag, DateTimeOffset? lastModified, CancellationToken callerToken)
     {
         var host = CalendarFeeds.Source(url);
+
+        // The HttpClient's own timeout only covers the response headers; this also covers reading the body, so a
+        // server that sends it very slowly can't hold a refresh (and with it, that calendar's updates) forever.
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(callerToken);
+        timeout.CancelAfter(DownloadTimeout);
+        var ct = timeout.Token;
         try
         {
             using var request = new HttpRequestMessage(HttpMethod.Get, url);
@@ -272,7 +279,7 @@ public sealed class CalendarService(
                 NotModified: false,
                 null);
         }
-        catch (TaskCanceledException) when (!ct.IsCancellationRequested)
+        catch (OperationCanceledException) when (!callerToken.IsCancellationRequested)
         {
             return Failed($"{host} didn't answer in time.");
         }
