@@ -2,8 +2,8 @@
 #
 #   docker compose up -d
 #
-# Then open http://<this-server>:8080/setup on a phone or computer to connect it to Immich,
-# and http://<this-server>:8080/ on the tablet that will be the frame.
+# Then open http://<this-server>:8777/setup on a phone or computer to connect it to Immich,
+# and http://<this-server>:8777/ on the tablet that will be the frame.
 #
 # The setup PIN (needed to change settings once set up) is shown once at the end of setup and is
 # printed in the log at every start:  docker compose logs | grep "Setup PIN"
@@ -35,8 +35,9 @@ services:
       # Immich__ServerUrl: "http://192.168.1.50:2283"
       # Immich__ApiKey: "your-immich-api-key"
     ports:
+      # Server port 8777 by default (FRAMEINATOR_PORT to change it); 8080 is the port inside the container.
       # Behind a reverse proxy on the same host, set FRAMEINATOR_BIND=127.0.0.1 so only the proxy can reach it.
-      - "${FRAMEINATOR_BIND:-0.0.0.0}:${FRAMEINATOR_PORT:-8080}:8080"
+      - "${FRAMEINATOR_BIND:-0.0.0.0}:${FRAMEINATOR_PORT:-8777}:8080"
     volumes:
       - frameinator-data:/data
 

@@ -23,19 +23,19 @@ docker compose up -d
 Or with plain Docker:
 
 ```bash
-docker run -d --name frameinator --restart unless-stopped -p 8080:8080 -v frameinator-data:/data ghcr.io/chrisbtech-dev/ssr-frameinator:latest
+docker run -d --name frameinator --restart unless-stopped -p 8777:8080 -v frameinator-data:/data ghcr.io/chrisbtech-dev/ssr-frameinator:latest
 ```
 
 Then:
 
-1. On a phone or computer, open `http://<your-server>:8080/setup`.
+1. On a phone or computer, open `http://<your-server>:8777/setup`.
 2. Enter your Immich address and an API key, test, and save.
    - Use the address your server reaches Immich on, e.g. `http://192.168.1.50:2283`. **Not `localhost`**:
      inside a container, `localhost` is the container itself.
    - Create the key in Immich under **Account Settings → API Keys** with `album.read`, `asset.read` and
      `asset.view`.
 3. Write down the **setup PIN** shown after saving. You'll need it to change settings later.
-4. Pick albums and adjust the display, then open `http://<your-server>:8080/` on the tablet.
+4. Pick albums and adjust the display, then open `http://<your-server>:8777/` on the tablet.
 
 > The image is currently private: `docker login ghcr.io` with a GitHub token that has `read:packages`
 > before pulling, or build it yourself with `docker compose up -d --build` from a clone of this repository.
@@ -69,7 +69,7 @@ the setup PIN still protects changing settings.
 
 The reverse proxy must allow **WebSockets** (the setup page uses them; in Nginx Proxy Manager, turn on
 "Websockets Support"). If the proxy runs in Docker too, either put it on the same Docker network and point it
-at `frameinator:8080`, or point it at the host's address. Set `FRAMEINATOR_BIND=127.0.0.1` when the proxy runs
+at `frameinator:8080` (the port inside the container), or point it at the host's address and port 8777. Set `FRAMEINATOR_BIND=127.0.0.1` when the proxy runs
 directly on the same host.
 
 ### Settings and data
@@ -87,7 +87,7 @@ delete it to start over.
 
 | Compose setting (in `.env` or your shell) | Purpose |
 |---|---|
-| `FRAMEINATOR_PORT` | Port on the server, default `8080` |
+| `FRAMEINATOR_PORT` | Port on the server, default `8777` |
 | `FRAMEINATOR_BIND` | Address to listen on, default all; `127.0.0.1` when a reverse proxy on the same host fronts it |
 | `FRAMEINATOR_ACCESS_KEY` | Sets `Access__Key` |
 
