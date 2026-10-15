@@ -1,0 +1,62 @@
+@* One collapsible group of settings on the setup page's Display step: a header with the title, a one-line
+   summary of the current values and (optionally) an on/off switch. The options only show while the panel is
+   open and, if it has a switch, switched on, so features that are off take up a single line. *@
+
+<div class="@PanelClass">
+    <div class="panel-head">
+        <button type="button" class="panel-toggle" aria-expanded="@(IsExpanded ? "true" : "false")"
+                disabled="@(Enabled == false)" @onclick="ToggleOpen">
+            <svg class="chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6" /></svg>
+            <span class="panel-title">@Title</span>
+            <span class="panel-summary">@(Enabled == false ? "Off" : Summary)</span>
+        </button>
+        @if (Enabled is not null)
+        {
+            <label class="switch" title="@(Enabled.Value ? $"Turn off {Title}" : $"Turn on {Title}")">
+                <span class="visually-hidden">Show @Title</span>
+                <input type="checkbox" role="switch" checked="@Enabled.Value" @onchange="OnSwitch" />
+                <span class="switch-track" aria-hidden="true"></span>
+            </label>
+        }
+    </div>
+    @if (IsExpanded)
+    {
+        <div class="panel-body">
+            @ChildContent
+        </div>
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired]
+    public string Title { get; set; } = "";
+
+    /// <summary>Current values at a glance, shown in the header (e.g. "Top right · 100%").</summary>
+    [Parameter]
+    public string? Summary { get; set; }
+
+    /// <summary>Null = no switch (the panel is always available); otherwise the feature's on/off state.</summary>
+    [Parameter]
+    public bool? Enabled { get; set; }
+
+    [Parameter]
+    public EventCallback<bool> EnabledChanged { get; set; }
+
+    [Parameter]
+    public RenderFragment? ChildContent { get; set; }
+
+    private bool _open;
+
+    private bool IsExpanded => _open && Enabled != false;
+
+    private string PanelClass => "panel" + (IsExpanded ? " open" : "") + (Enabled == false ? " off" : "");
+
+    private void ToggleOpen() => _open = !_open;
+
+    private async Task OnSwitch(ChangeEventArgs e)
+    {
+        var on = e.Value is true;
+        _open = on; // switching a feature on shows its options; off folds them away
+        await EnabledChanged.InvokeAsync(on);
+    }
+}

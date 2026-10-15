@@ -98,10 +98,10 @@ A bind mount instead of the named volume needs to be writable by the container's
 
 ### Calendars
 
-Step 4 of the setup page takes calendar links in iCal (ICS) format; the page explains where to find them for
-Google Calendar (the calendar's **Secret address in iCal format**), iCloud (a public calendar's `webcal://` link) and
-Outlook (a published calendar's ICS link). Step 3 switches the calendar on and sets its corner, size, how many days
-and events to show, and which details each event shows. The links are stored encrypted with the other settings and
+Switch on **Calendar** in the setup page's Display step and add calendar links in iCal (ICS) format; the page
+explains where to find them for Google Calendar (the calendar's **Secret address in iCal format**), iCloud (a public
+calendar's `webcal://` link) and Outlook (a published calendar's ICS link). The same panel sets its corner, size, how
+many days and events to show, and which details each event shows. The links are stored encrypted with the other settings and
 never reach the tablet; Frameinator's server needs internet access to download them (every 15 minutes).
 
 ### Tablet tips

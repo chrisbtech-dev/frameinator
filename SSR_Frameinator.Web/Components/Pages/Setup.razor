@@ -240,7 +240,7 @@
                 }
             </section>
 
-            <section class="card">
+            <section class="card display-card">
                 <h2><span class="step">3</span> Display</h2>
 
                 @if (_displayModel is null)
@@ -252,319 +252,208 @@
                 {
                     var previewSettings = _displayModel.ToSettings();
 
-                    @* Live preview: the same slide layers, zoom classes and corner overlay (FrameWidgets) as the frame,
-                       driven by the unsaved settings. *@
-                    <div class="preview">
-                        <div class="preview-screen@(previewSettings.BlurBackground ? " blur" : "")">
-                            <img class="frame-bg" src="@PreviewSrc" alt="" aria-hidden="true" />
-                            <div class="preview-motion @PreviewMotionClass" style="@PreviewMotionStyle">
-                                <img class="frame-img" src="@PreviewSrc" alt="Preview of the frame" />
+                    <div class="display-layout">
+                        @* Live preview: the same slide layers, zoom classes and corner overlay (FrameWidgets) as the frame,
+                           driven by the unsaved settings. Beside the settings on a wide screen and pinned to the top on a
+                           phone, so it stays in view while things change. *@
+                        <div class="preview-column">
+                            <div class="preview">
+                                <div class="preview-screen@(previewSettings.BlurBackground ? " blur" : "")">
+                                    <img class="frame-bg" src="@PreviewSrc" alt="" aria-hidden="true" />
+                                    <div class="preview-motion @PreviewMotionClass" style="@PreviewMotionStyle">
+                                        <img class="frame-img" src="@PreviewSrc" alt="Preview of the frame" />
+                                    </div>
+                                    <FrameWidgets Display="previewSettings" Info="PreviewInfo" Scale="PreviewTextScale"
+                                                  ClockTime="@PreviewClock.Time" ClockDate="@PreviewClock.Date"
+                                                  Calendar="PreviewCalendar(previewSettings)" />
+                                </div>
+                                <div class="preview-caption">
+                                    <span class="muted">@(_previewIsSample ? "Sample photo (none of yours loaded yet)" : "One of your photos")</span>
+                                    <button type="button" class="link" disabled="@_previewLoading" @onclick="LoadPreviewAsync">
+                                        @(_previewLoading ? "Loading…" : "Try another photo")
+                                    </button>
+                                </div>
                             </div>
-                            <FrameWidgets Display="previewSettings" Info="PreviewInfo" Scale="PreviewTextScale"
-                                          ClockTime="@PreviewClock.Time" ClockDate="@PreviewClock.Date"
-                                          Calendar="PreviewCalendar(previewSettings)" />
                         </div>
-                        <div class="preview-caption">
-                            <span class="muted">@(_previewIsSample ? "Sample photo (none of yours loaded yet)" : "One of your photos")</span>
-                            <button type="button" class="link" disabled="@_previewLoading" @onclick="LoadPreviewAsync">
-                                @(_previewLoading ? "Loading…" : "Try another photo")
-                            </button>
-                        </div>
-                    </div>
 
-                    <fieldset class="options">
-                        <legend>Show over each photo</legend>
-                        <label class="option">
-                            <input type="checkbox" @bind="_displayModel.ShowDate" @bind:after="DisplayEdited" />
-                            <span>Date taken</span>
-                        </label>
-                        <label class="option">
-                            <input type="checkbox" @bind="_displayModel.ShowLocation" @bind:after="DisplayEdited" />
-                            <span>Location</span>
-                        </label>
-                        <label class="option">
-                            <input type="checkbox" @bind="_displayModel.ShowDescription" @bind:after="DisplayEdited" />
-                            <span>Description</span>
-                        </label>
-                        <div class="size-pick">
-                            <label for="info-size">Text size</label>
-                            <input id="info-size" type="range" min="@DisplaySettings.MinTextSize" max="@DisplaySettings.MaxTextSize" step="10"
-                                   @bind="_displayModel.InfoTextSize" @bind:event="oninput" @bind:after="DisplayEdited" />
-                            <span class="size-value">@_displayModel.InfoTextSize%</span>
-                        </div>
-                        <div class="corner-pick">
-                            <label for="info-corner">Position</label>
-                            <select id="info-corner" @bind="_displayModel.InfoCorner" @bind:after="DisplayEdited">
-                                @foreach (var (corner, label) in DisplayModel.CornerOptions)
+                        <div class="settings-column">
+                            <SettingsPanel Title="Photo info" Summary="@InfoSummary">
+                                <label class="option">
+                                    <input type="checkbox" @bind="_displayModel.ShowDate" @bind:after="DisplayEdited" />
+                                    <span>Date taken</span>
+                                </label>
+                                <label class="option">
+                                    <input type="checkbox" @bind="_displayModel.ShowLocation" @bind:after="DisplayEdited" />
+                                    <span>Location</span>
+                                </label>
+                                <label class="option">
+                                    <input type="checkbox" @bind="_displayModel.ShowDescription" @bind:after="DisplayEdited" />
+                                    <span>Description</span>
+                                </label>
+                                @if (_displayModel.ShowDate || _displayModel.ShowLocation || _displayModel.ShowDescription)
                                 {
-                                    <option value="@corner">@label</option>
+                                    <div class="size-pick">
+                                        <label for="info-size">Text size</label>
+                                        <input id="info-size" type="range" min="@DisplaySettings.MinTextSize" max="@DisplaySettings.MaxTextSize" step="10"
+                                               @bind="_displayModel.InfoTextSize" @bind:event="oninput" @bind:after="DisplayEdited" />
+                                        <span class="size-value">@_displayModel.InfoTextSize%</span>
+                                    </div>
+                                    <div class="corner-pick">
+                                        <label for="info-corner">Position</label>
+                                        <select id="info-corner" @bind="_displayModel.InfoCorner" @bind:after="DisplayEdited">
+                                            @foreach (var (corner, label) in DisplayModel.CornerOptions)
+                                            {
+                                                <option value="@corner">@label</option>
+                                            }
+                                        </select>
+                                    </div>
                                 }
-                            </select>
-                        </div>
-                    </fieldset>
+                            </SettingsPanel>
 
-                    <fieldset class="options">
-                        <legend>Clock</legend>
-                        <label class="option">
-                            <input type="checkbox" @bind="_displayModel.ShowClock" @bind:after="DisplayEdited" />
-                            <span>Show the current time and date <span class="muted">(in the frame's own time zone)</span></span>
-                        </label>
-                        <div class="size-pick">
-                            <label for="clock-time-size">Time size</label>
-                            <input id="clock-time-size" type="range" min="@DisplaySettings.MinTextSize" max="@DisplaySettings.MaxTextSize" step="10"
-                                   disabled="@(!_displayModel.ShowClock)"
-                                   @bind="_displayModel.ClockTimeSize" @bind:event="oninput" @bind:after="DisplayEdited" />
-                            <span class="size-value">@_displayModel.ClockTimeSize%</span>
-                        </div>
-                        <div class="size-pick">
-                            <label for="clock-date-size">Date size</label>
-                            <input id="clock-date-size" type="range" min="@DisplaySettings.MinTextSize" max="@DisplaySettings.MaxTextSize" step="10"
-                                   disabled="@(!_displayModel.ShowClock)"
-                                   @bind="_displayModel.ClockDateSize" @bind:event="oninput" @bind:after="DisplayEdited" />
-                            <span class="size-value">@_displayModel.ClockDateSize%</span>
-                        </div>
-                        <div class="corner-pick">
-                            <label for="clock-corner">Position</label>
-                            <select id="clock-corner" @bind="_displayModel.ClockCorner" @bind:after="DisplayEdited" disabled="@(!_displayModel.ShowClock)">
-                                @foreach (var (corner, label) in DisplayModel.CornerOptions)
+                            <SettingsPanel Title="Clock" Summary="@ClockSummary"
+                                           Enabled="_displayModel.ShowClock"
+                                           EnabledChanged="@((bool on) => { _displayModel.ShowClock = on; DisplayEdited(); })">
+                                <p class="hint panel-note">The time and date in the frame's own time zone.</p>
+                                <div class="size-pick">
+                                    <label for="clock-time-size">Time size</label>
+                                    <input id="clock-time-size" type="range" min="@DisplaySettings.MinTextSize" max="@DisplaySettings.MaxTextSize" step="10"
+                                           @bind="_displayModel.ClockTimeSize" @bind:event="oninput" @bind:after="DisplayEdited" />
+                                    <span class="size-value">@_displayModel.ClockTimeSize%</span>
+                                </div>
+                                <div class="size-pick">
+                                    <label for="clock-date-size">Date size</label>
+                                    <input id="clock-date-size" type="range" min="@DisplaySettings.MinTextSize" max="@DisplaySettings.MaxTextSize" step="10"
+                                           @bind="_displayModel.ClockDateSize" @bind:event="oninput" @bind:after="DisplayEdited" />
+                                    <span class="size-value">@_displayModel.ClockDateSize%</span>
+                                </div>
+                                <div class="corner-pick">
+                                    <label for="clock-corner">Position</label>
+                                    <select id="clock-corner" @bind="_displayModel.ClockCorner" @bind:after="DisplayEdited">
+                                        @foreach (var (corner, label) in DisplayModel.CornerOptions)
+                                        {
+                                            <option value="@corner">@label</option>
+                                        }
+                                    </select>
+                                </div>
+                            </SettingsPanel>
+
+                            <SettingsPanel Title="Calendar" Summary="@CalendarSummary"
+                                           Enabled="_displayModel.ShowCalendar"
+                                           EnabledChanged="@((bool on) => { _displayModel.ShowCalendar = on; DisplayEdited(); })">
+                                @CalendarFeedsSection
+
+                                <span class="sub-legend">Layout</span>
+                                <div class="corner-pick">
+                                    <label for="calendar-corner">Position</label>
+                                    <select id="calendar-corner" @bind="_displayModel.CalendarCorner" @bind:after="DisplayEdited">
+                                        @foreach (var (corner, label) in DisplayModel.CornerOptions)
+                                        {
+                                            <option value="@corner">@label</option>
+                                        }
+                                    </select>
+                                </div>
+                                <div class="size-pick">
+                                    <label for="calendar-size">Text size</label>
+                                    <input id="calendar-size" type="range" min="@DisplaySettings.MinTextSize" max="@DisplaySettings.MaxTextSize" step="10"
+                                           @bind="_displayModel.CalendarTextSize" @bind:event="oninput" @bind:after="DisplayEdited" />
+                                    <span class="size-value">@_displayModel.CalendarTextSize%</span>
+                                </div>
+                                <div class="corner-pick">
+                                    <label for="calendar-days">Show</label>
+                                    <select id="calendar-days" @bind="_displayModel.CalendarDays" @bind:after="DisplayEdited">
+                                        @foreach (var (days, label) in DisplayModel.CalendarDayOptions)
+                                        {
+                                            <option value="@days">@label</option>
+                                        }
+                                    </select>
+                                </div>
+                                <div class="interval calendar-max">
+                                    <label for="calendar-max">At most</label>
+                                    <input id="calendar-max" type="number" min="1" max="@DisplaySettings.MaxCalendarMaxEvents"
+                                           @bind="_displayModel.CalendarMaxEvents" @bind:after="DisplayEdited" />
+                                    <span class="muted">events</span>
+                                </div>
+
+                                <span class="sub-legend">For each event, show</span>
+                                <div class="option-grid">
+                                    <label class="option">
+                                        <input type="checkbox" @bind="_displayModel.CalendarShowTime" @bind:after="DisplayEdited" />
+                                        <span>Start time</span>
+                                    </label>
+                                    @if (_displayModel.CalendarShowTime)
+                                    {
+                                        <label class="option">
+                                            <input type="checkbox" @bind="_displayModel.CalendarShowEndTime" @bind:after="DisplayEdited" />
+                                            <span>End time</span>
+                                        </label>
+                                    }
+                                    <label class="option">
+                                        <input type="checkbox" @bind="_displayModel.CalendarShowLocation" @bind:after="DisplayEdited" />
+                                        <span>Location</span>
+                                    </label>
+                                    <label class="option">
+                                        <input type="checkbox" @bind="_displayModel.CalendarShowName" @bind:after="DisplayEdited" />
+                                        <span>Calendar name</span>
+                                    </label>
+                                    <label class="option">
+                                        <input type="checkbox" @bind="_displayModel.CalendarShowColor" @bind:after="DisplayEdited" />
+                                        <span>Colour dot</span>
+                                    </label>
+                                    <label class="option">
+                                        <input type="checkbox" @bind="_displayModel.CalendarShowAllDay" @bind:after="DisplayEdited" />
+                                        <span>All-day events</span>
+                                    </label>
+                                </div>
+                            </SettingsPanel>
+
+                            <SettingsPanel Title="Look &amp; timing" Summary="@LookSummary">
+                                <label class="option">
+                                    <input type="checkbox" @bind="_displayModel.MotionEffect" @bind:after="DisplayEdited" />
+                                    <span>Slow zoom and pan</span>
+                                </label>
+                                <label class="option">
+                                    <input type="checkbox" @bind="_displayModel.BlurBackground" @bind:after="DisplayEdited" />
+                                    <span>Blurred background behind photos that don't fill the screen</span>
+                                </label>
+                                <div class="interval">
+                                    <label for="interval">Seconds per photo</label>
+                                    <input id="interval" type="number" min="@DisplaySettings.MinIntervalSeconds" max="@DisplaySettings.MaxIntervalSeconds"
+                                           @bind="_displayModel.IntervalSeconds" @bind:after="DisplayEdited" />
+                                </div>
+                            </SettingsPanel>
+
+                            <div class="actions save-display">
+                                <button type="button" class="primary" disabled="@(IsBusy || !DisplayDirty)" @onclick="SaveDisplayAsync">
+                                    @(_busyAction == BusyAction.SavingDisplay ? "Saving…" : "Save display")
+                                </button>
+                                @if (DisplayDirty)
                                 {
-                                    <option value="@corner">@label</option>
+                                    <span class="muted">Unsaved changes</span>
                                 }
-                            </select>
-                        </div>
-                    </fieldset>
+                            </div>
 
-                    <fieldset class="options">
-                        <legend>Calendar</legend>
-                        <label class="option">
-                            <input type="checkbox" @bind="_displayModel.ShowCalendar" @bind:after="DisplayEdited" />
-                            <span>
-                                Show upcoming events
-                                @if (_calendars.Count == 0)
-                                {
-                                    <span class="muted">(add a calendar in step 4; the preview shows samples until then)</span>
-                                }
-                            </span>
-                        </label>
-                        <div class="size-pick">
-                            <label for="calendar-size">Text size</label>
-                            <input id="calendar-size" type="range" min="@DisplaySettings.MinTextSize" max="@DisplaySettings.MaxTextSize" step="10"
-                                   disabled="@(!_displayModel.ShowCalendar)"
-                                   @bind="_displayModel.CalendarTextSize" @bind:event="oninput" @bind:after="DisplayEdited" />
-                            <span class="size-value">@_displayModel.CalendarTextSize%</span>
-                        </div>
-                        <div class="corner-pick">
-                            <label for="calendar-corner">Position</label>
-                            <select id="calendar-corner" @bind="_displayModel.CalendarCorner" @bind:after="DisplayEdited" disabled="@(!_displayModel.ShowCalendar)">
-                                @foreach (var (corner, label) in DisplayModel.CornerOptions)
-                                {
-                                    <option value="@corner">@label</option>
-                                }
-                            </select>
-                        </div>
-                        <div class="corner-pick">
-                            <label for="calendar-days">Show</label>
-                            <select id="calendar-days" @bind="_displayModel.CalendarDays" @bind:after="DisplayEdited" disabled="@(!_displayModel.ShowCalendar)">
-                                @foreach (var (days, label) in DisplayModel.CalendarDayOptions)
-                                {
-                                    <option value="@days">@label</option>
-                                }
-                            </select>
-                        </div>
-                        <div class="interval calendar-max">
-                            <label for="calendar-max">At most</label>
-                            <input id="calendar-max" type="number" min="1" max="@DisplaySettings.MaxCalendarMaxEvents"
-                                   disabled="@(!_displayModel.ShowCalendar)"
-                                   @bind="_displayModel.CalendarMaxEvents" @bind:after="DisplayEdited" />
-                            <span class="muted">events</span>
-                        </div>
-                        <div class="sub-options@(_displayModel.ShowCalendar ? "" : " disabled")">
-                            <span class="sub-legend">For each event, show</span>
-                            <label class="option">
-                                <input type="checkbox" disabled="@(!_displayModel.ShowCalendar)" @bind="_displayModel.CalendarShowTime" @bind:after="DisplayEdited" />
-                                <span>Start time</span>
-                            </label>
-                            <label class="option">
-                                <input type="checkbox" disabled="@(!_displayModel.ShowCalendar || !_displayModel.CalendarShowTime)"
-                                       @bind="_displayModel.CalendarShowEndTime" @bind:after="DisplayEdited" />
-                                <span>End time</span>
-                            </label>
-                            <label class="option">
-                                <input type="checkbox" disabled="@(!_displayModel.ShowCalendar)" @bind="_displayModel.CalendarShowLocation" @bind:after="DisplayEdited" />
-                                <span>Location</span>
-                            </label>
-                            <label class="option">
-                                <input type="checkbox" disabled="@(!_displayModel.ShowCalendar)" @bind="_displayModel.CalendarShowName" @bind:after="DisplayEdited" />
-                                <span>Calendar name</span>
-                            </label>
-                            <label class="option">
-                                <input type="checkbox" disabled="@(!_displayModel.ShowCalendar)" @bind="_displayModel.CalendarShowColor" @bind:after="DisplayEdited" />
-                                <span>Calendar colour</span>
-                            </label>
-                            <label class="option">
-                                <input type="checkbox" disabled="@(!_displayModel.ShowCalendar)" @bind="_displayModel.CalendarShowAllDay" @bind:after="DisplayEdited" />
-                                <span>All-day events <span class="muted">(birthdays, holidays…)</span></span>
-                            </label>
-                        </div>
-                    </fieldset>
-
-                    <fieldset class="options">
-                        <legend>Look and timing</legend>
-                        <label class="option">
-                            <input type="checkbox" @bind="_displayModel.MotionEffect" @bind:after="DisplayEdited" />
-                            <span>Slow zoom and pan</span>
-                        </label>
-                        <label class="option">
-                            <input type="checkbox" @bind="_displayModel.BlurBackground" @bind:after="DisplayEdited" />
-                            <span>Blurred background behind photos that don't fill the screen</span>
-                        </label>
-                        <div class="interval">
-                            <label for="interval">Seconds per photo</label>
-                            <input id="interval" type="number" min="@DisplaySettings.MinIntervalSeconds" max="@DisplaySettings.MaxIntervalSeconds"
-                                   @bind="_displayModel.IntervalSeconds" @bind:after="DisplayEdited" />
-                        </div>
-                    </fieldset>
-
-                    <div class="actions">
-                        <button type="button" class="primary" disabled="@(IsBusy || !DisplayDirty)" @onclick="SaveDisplayAsync">
-                            @(_busyAction == BusyAction.SavingDisplay ? "Saving…" : "Save display")
-                        </button>
-                    </div>
-
-                    @if (_displayResult is not null)
-                    {
-                        <p class="result @(_displayResult.Value.Ok ? "ok" : "error")" role="status">@_displayResult.Value.Message</p>
-                    }
-
-                    <p class="hint">
-                        On the frame: tap or click the left side for the previous photo, the right side for the next,
-                        and the middle to pause. With a mouse, hovering shows the buttons.
-                    </p>
-                }
-
-                @* data-enhance-nav="false": the frame must be a real page load. Blazor's enhanced navigation would
-                   patch it into this page instead, and the frame's script (frame.js) would never run. *@
-                <p class="frame-link"><a href="/" data-enhance-nav="false">Open the frame →</a></p>
-                @if (Access.Value.Enabled)
-                {
-                    @* Only visible after the PIN unlock. The key has to be part of the tablet's link (see AccessKeyMiddleware). *@
-                    <p class="hint">
-                        This frame needs its access key. Link for the tablet:<br />
-                        <code class="frame-url">@FrameLinkWithKey</code>
-                    </p>
-                }
-            </section>
-
-            <section class="card">
-                <h2><span class="step">4</span> Calendars <span class="muted">(optional)</span></h2>
-
-                @if (_calendarsError is not null)
-                {
-                    <p class="result error" role="alert">@_calendarsError</p>
-                    <button type="button" class="secondary" @onclick="LoadCalendarsAsync">Try again</button>
-                }
-                else
-                {
-                    <p class="intro">
-                        Add calendars by their private iCal (ICS) link to show upcoming events on the frame (switch it on and
-                        style it under <strong>Calendar</strong> in step 3). Links are stored encrypted on this server and never
-                        sent to the frame.
-                    </p>
-
-                    @if (_calendars.Count > 0)
-                    {
-                        <ul class="calendars">
-                            @foreach (var feed in _calendars)
+                            @if (_displayResult is not null)
                             {
-                                <li class="calendar-row">
-                                    <div class="calendar-head">
-                                        <input class="calendar-name" value="@feed.Name" maxlength="60" aria-label="Calendar name"
-                                               disabled="@IsBusy"
-                                               @onchange="e => UpdateCalendarAsync(feed, e.Value as string, feed.Color)" />
-                                        @if (_confirmRemoveId == feed.Id)
-                                        {
-                                            <button type="button" class="danger" disabled="@IsBusy" @onclick="() => RemoveCalendarAsync(feed)">Remove</button>
-                                            <button type="button" class="secondary" @onclick="() => _confirmRemoveId = null">Keep</button>
-                                        }
-                                        else
-                                        {
-                                            <button type="button" class="link" disabled="@IsBusy" @onclick="() => _confirmRemoveId = feed.Id">Remove…</button>
-                                        }
-                                    </div>
-                                    <div class="swatches" role="radiogroup" aria-label="Colour">
-                                        @foreach (var color in CalendarFeeds.Palette)
-                                        {
-                                            <button type="button" class="swatch@(color == feed.Color ? " selected" : "")" style="background-color: @color"
-                                                    role="radio" aria-checked="@(color == feed.Color ? "true" : "false")" aria-label="@color"
-                                                    disabled="@IsBusy" @onclick="() => UpdateCalendarAsync(feed, feed.Name, color)"></button>
-                                        }
-                                    </div>
-                                    <p class="hint">
-                                        From <code>@feed.Source</code>@if (feed.Status is not null)
-                                        {
-                                            <text> · </text><span class="@(feed.Ok ? "" : "status-error")">@feed.Status</span>
-                                        }
-                                    </p>
-                                </li>
+                                <p class="result @(_displayResult.Value.Ok ? "ok" : "error")" role="status">@_displayResult.Value.Message</p>
                             }
-                        </ul>
-                    }
 
-                    <div class="add-calendar">
-                        <h3>Add a calendar</h3>
-                        <div class="field">
-                            <label for="calendar-url">iCal link</label>
-                            <input id="calendar-url" type="url" placeholder="https://calendar.google.com/calendar/ical/…/basic.ics"
-                                   autocomplete="off" spellcheck="false" autocapitalize="off"
-                                   @bind="_newCalendarUrl" @bind:event="oninput" @bind:after="() => _calendarResult = null" />
-                        </div>
-                        <div class="field">
-                            <label for="calendar-new-name">Name</label>
-                            <input id="calendar-new-name" maxlength="60" placeholder="e.g. Family" @bind="_newCalendarName" />
-                        </div>
-                        <div class="swatches" role="radiogroup" aria-label="Colour">
-                            @foreach (var color in CalendarFeeds.Palette)
+                            <p class="hint">
+                                On the frame: tap or click the left side for the previous photo, the right side for the next,
+                                and the middle to pause. With a mouse, hovering shows the buttons.
+                            </p>
+
+                            @* data-enhance-nav="false": the frame must be a real page load. Blazor's enhanced navigation would
+                               patch it into this page instead, and the frame's script (frame.js) would never run. *@
+                            <p class="frame-link"><a href="/" data-enhance-nav="false">Open the frame →</a></p>
+                            @if (Access.Value.Enabled)
                             {
-                                <button type="button" class="swatch@(color == _newCalendarColor ? " selected" : "")" style="background-color: @color"
-                                        role="radio" aria-checked="@(color == _newCalendarColor ? "true" : "false")" aria-label="@color"
-                                        @onclick="() => _newCalendarColor = color"></button>
+                                @* Only visible after the PIN unlock. The key has to be part of the tablet's link (see AccessKeyMiddleware). *@
+                                <p class="hint">
+                                    This frame needs its access key. Link for the tablet:<br />
+                                    <code class="frame-url">@FrameLinkWithKey</code>
+                                </p>
                             }
                         </div>
-                        <div class="actions">
-                            <button type="button" class="secondary" disabled="@(IsBusy || string.IsNullOrWhiteSpace(_newCalendarUrl))" @onclick="TestCalendarAsync">
-                                @(_busyAction == BusyAction.TestingCalendar ? "Testing…" : "Test")
-                            </button>
-                            <button type="button" class="primary" disabled="@(IsBusy || string.IsNullOrWhiteSpace(_newCalendarUrl))" @onclick="AddCalendarAsync">
-                                @(_busyAction == BusyAction.AddingCalendar ? "Adding…" : "Add calendar")
-                            </button>
-                        </div>
-                        @if (_calendarResult is not null)
-                        {
-                            <p class="result @(_calendarResult.Ok ? "ok" : "error")" role="status">@_calendarResult.Message</p>
-                        }
-
-                        <details class="calendar-help">
-                            <summary>Where do I find the link?</summary>
-                            <ul>
-                                <li>
-                                    <strong>Google Calendar</strong> (on a computer): Settings → click the calendar under
-                                    "Settings for my calendars" → <em>Integrate calendar</em> → copy
-                                    <em>Secret address in iCal format</em>. Each calendar has its own link.
-                                </li>
-                                <li>
-                                    <strong>iCloud</strong>: in Calendar, share the calendar and turn on <em>Public Calendar</em>,
-                                    then copy the link (<code>webcal://</code> is fine).
-                                </li>
-                                <li>
-                                    <strong>Outlook.com / Microsoft 365</strong>: Settings → Calendar → Shared calendars →
-                                    <em>Publish a calendar</em> → copy the ICS link.
-                                </li>
-                                <li>
-                                    <strong>Others</strong> (Proton, Fastmail, Nextcloud, holiday calendars): any iCal/ICS link.
-                                </li>
-                            </ul>
-                            <p class="hint">Anyone with a secret link can read that calendar, so treat it like a password.</p>
-                        </details>
                     </div>
                 }
             </section>
@@ -627,6 +516,8 @@
     private string _newCalendarColor = CalendarFeeds.Palette[0];
     private CalendarTestResponse? _calendarResult;
     private string? _confirmRemoveId;
+    private string? _colorPickerId;   // the calendar whose colour choices are open
+    private bool _addingCalendar;     // the add form, once there's at least one calendar (always shown before that)
 
     // The preview's calendar: real upcoming events when there are any, otherwise samples. Laid out in this
     // browser's time zone (asked for once the page is interactive), as the frame does in the tablet's.
@@ -695,8 +586,19 @@
 
         if (_status is { Configured: true })
         {
-            await Task.WhenAll(LoadAlbumsAsync(), LoadDisplayAsync(), LoadPreviewAsync(), LoadCalendarsAsync());
+            // Each part shows as soon as it's loaded: a slow Immich (albums) shouldn't hold up the calendar or preview.
+            await Task.WhenAll(
+                ThenRender(LoadAlbumsAsync()),
+                ThenRender(LoadDisplayAsync()),
+                ThenRender(LoadPreviewAsync()),
+                ThenRender(LoadCalendarsAsync()));
         }
+    }
+
+    private async Task ThenRender(Task load)
+    {
+        await load;
+        StateHasChanged();
     }
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
@@ -802,6 +704,69 @@
         }
     }
 
+    // One-line summaries in the Display panels' headers.
+
+    private string InfoSummary
+    {
+        get
+        {
+            var m = _displayModel!;
+            var fields = new[] { (m.ShowDate, "date"), (m.ShowLocation, "location"), (m.ShowDescription, "description") }
+                .Where(f => f.Item1).Select(f => f.Item2).ToList();
+            if (fields.Count == 0)
+            {
+                return "Nothing shown";
+            }
+
+            var list = string.Join(", ", fields);
+            return $"{char.ToUpperInvariant(list[0])}{list[1..]} · {CornerLabel(m.InfoCorner)}{SizeSuffix(m.InfoTextSize)}";
+        }
+    }
+
+    private string ClockSummary =>
+        $"{CornerLabel(_displayModel!.ClockCorner)}{SizeSuffix(_displayModel.ClockTimeSize)}";
+
+    private string CalendarSummary
+    {
+        get
+        {
+            var m = _displayModel!;
+            var calendars = _calendars.Count switch
+            {
+                0 => "no calendars yet",
+                1 => "1 calendar",
+                var n => $"{n} calendars",
+            };
+            var days = DisplayModel.CalendarDayOptions.FirstOrDefault(o => o.Days == m.CalendarDays).Label ?? $"{m.CalendarDays} days";
+            return $"{CornerLabel(m.CalendarCorner)} · {days.ToLowerInvariant()} · {calendars}";
+        }
+    }
+
+    private string LookSummary
+    {
+        get
+        {
+            var m = _displayModel!;
+            var parts = new List<string> { $"{DisplaySettings.ClampInterval(m.IntervalSeconds)} s per photo" };
+            if (m.MotionEffect)
+            {
+                parts.Add("zoom");
+            }
+
+            if (m.BlurBackground)
+            {
+                parts.Add("blur");
+            }
+
+            return string.Join(" · ", parts);
+        }
+    }
+
+    private static string CornerLabel(FrameCorner corner) =>
+        DisplayModel.CornerOptions.First(o => o.Corner == corner).Label;
+
+    private static string SizeSuffix(int percent) => percent == DisplaySettings.DefaultTextSize ? "" : $" · {percent}%";
+
     private CalendarAgenda? PreviewCalendar(DisplaySettings settings)
     {
         if (!settings.ShowCalendar)
@@ -816,6 +781,143 @@
             : CalendarAgendaBuilder.Build(SamplePreview.CalendarEvents(now, _browserTimeZone), SamplePreview.Calendars,
                 settings, _browserTimeZone, CultureInfo.CurrentCulture, now);
     }
+
+
+    // ---- Calendar panel: the calendars themselves (saved straight away, unlike the display options) -------
+
+    private RenderFragment CalendarFeedsSection => @<div class="calendar-feeds">
+        <span class="sub-legend">Calendars <span class="muted">· changes here save right away</span></span>
+
+        @if (_calendarsError is not null)
+        {
+            <p class="result error" role="alert">@_calendarsError</p>
+            <button type="button" class="secondary" @onclick="LoadCalendarsAsync">Try again</button>
+        }
+        else
+        {
+            @if (_calendars.Count == 0)
+            {
+                <p class="hint panel-note">No calendars yet, so the preview shows sample events. Add one below.</p>
+            }
+            else
+            {
+                <ul class="calendars">
+                    @foreach (var feed in _calendars)
+                    {
+                        <li class="calendar-row">
+                            <div class="calendar-head">
+                                <button type="button" class="swatch" style="background-color: @feed.Color"
+                                        aria-label="Change colour" aria-expanded="@(_colorPickerId == feed.Id ? "true" : "false")"
+                                        disabled="@IsBusy" @onclick="() => _colorPickerId = _colorPickerId == feed.Id ? null : feed.Id"></button>
+                                <input class="calendar-name" value="@feed.Name" maxlength="60" aria-label="Calendar name"
+                                       disabled="@IsBusy"
+                                       @onchange="e => UpdateCalendarAsync(feed, e.Value as string, feed.Color)" />
+                                @if (_confirmRemoveId == feed.Id)
+                                {
+                                    <button type="button" class="danger" disabled="@IsBusy" @onclick="() => RemoveCalendarAsync(feed)">Remove</button>
+                                    <button type="button" class="secondary" @onclick="() => _confirmRemoveId = null">Keep</button>
+                                }
+                                else
+                                {
+                                    <button type="button" class="link" disabled="@IsBusy" @onclick="() => _confirmRemoveId = feed.Id">Remove</button>
+                                }
+                            </div>
+                            @if (_colorPickerId == feed.Id)
+                            {
+                                <div class="swatches" role="radiogroup" aria-label="Colour">
+                                    @foreach (var color in CalendarFeeds.Palette)
+                                    {
+                                        <button type="button" class="swatch@(color == feed.Color ? " selected" : "")" style="background-color: @color"
+                                                role="radio" aria-checked="@(color == feed.Color ? "true" : "false")" aria-label="@color"
+                                                disabled="@IsBusy" @onclick="() => PickCalendarColorAsync(feed, color)"></button>
+                                    }
+                                </div>
+                            }
+                            <p class="hint">
+                                From <code>@feed.Source</code>@if (feed.Status is not null)
+                                {
+                                    <text> · </text><span class="@(feed.Ok ? "" : "status-error")">@feed.Status</span>
+                                }
+                            </p>
+                        </li>
+                    }
+                </ul>
+            }
+
+            @if (_calendarResult is not null)
+            {
+                <p class="result @(_calendarResult.Ok ? "ok" : "error")" role="status">@_calendarResult.Message</p>
+            }
+
+            @if (_addingCalendar || _calendars.Count == 0)
+            {
+                <div class="add-calendar">
+                    <div class="field">
+                        <label for="calendar-url">iCal link</label>
+                        <input id="calendar-url" type="url" placeholder="https://calendar.google.com/calendar/ical/…/basic.ics"
+                               autocomplete="off" spellcheck="false" autocapitalize="off"
+                               @bind="_newCalendarUrl" @bind:event="oninput" @bind:after="() => _calendarResult = null" />
+                    </div>
+                    <div class="add-calendar-row">
+                        <div class="field">
+                            <label for="calendar-new-name">Name</label>
+                            <input id="calendar-new-name" maxlength="60" placeholder="e.g. Family" @bind="_newCalendarName" />
+                        </div>
+                        <div class="swatches" role="radiogroup" aria-label="Colour">
+                            @foreach (var color in CalendarFeeds.Palette)
+                            {
+                                <button type="button" class="swatch@(color == _newCalendarColor ? " selected" : "")" style="background-color: @color"
+                                        role="radio" aria-checked="@(color == _newCalendarColor ? "true" : "false")" aria-label="@color"
+                                        @onclick="() => _newCalendarColor = color"></button>
+                            }
+                        </div>
+                    </div>
+                    <div class="actions">
+                        <button type="button" class="primary" disabled="@(IsBusy || string.IsNullOrWhiteSpace(_newCalendarUrl))" @onclick="AddCalendarAsync">
+                            @(_busyAction == BusyAction.AddingCalendar ? "Adding…" : "Add calendar")
+                        </button>
+                        <button type="button" class="secondary" disabled="@(IsBusy || string.IsNullOrWhiteSpace(_newCalendarUrl))" @onclick="TestCalendarAsync">
+                            @(_busyAction == BusyAction.TestingCalendar ? "Testing…" : "Test")
+                        </button>
+                        @if (_calendars.Count > 0)
+                        {
+                            <button type="button" class="link" @onclick="() => _addingCalendar = false">Cancel</button>
+                        }
+                    </div>
+
+                    <details class="calendar-help">
+                        <summary>Where do I find the link?</summary>
+                        <ul>
+                            <li>
+                                <strong>Google Calendar</strong> (on a computer): Settings → click the calendar under
+                                "Settings for my calendars" → <em>Integrate calendar</em> → copy
+                                <em>Secret address in iCal format</em>. Each calendar has its own link.
+                            </li>
+                            <li>
+                                <strong>iCloud</strong>: in Calendar, share the calendar and turn on <em>Public Calendar</em>,
+                                then copy the link (<code>webcal://</code> is fine).
+                            </li>
+                            <li>
+                                <strong>Outlook.com / Microsoft 365</strong>: Settings → Calendar → Shared calendars →
+                                <em>Publish a calendar</em> → copy the ICS link.
+                            </li>
+                            <li>
+                                <strong>Others</strong> (Proton, Fastmail, Nextcloud, holiday calendars): any iCal/ICS link.
+                            </li>
+                        </ul>
+                        <p class="hint">
+                            Anyone with a secret link can read that calendar, so treat it like a password. Links are stored
+                            encrypted on this server and never sent to the frame.
+                        </p>
+                    </details>
+                </div>
+            }
+            else
+            {
+                <button type="button" class="link add-another" @onclick="StartAddingCalendar">+ Add a calendar</button>
+            }
+        }
+    </div>;
 
     // ---- Step 4: calendars ----------------------------------------------------------------------
 
@@ -834,6 +936,18 @@
         // The first load downloads the calendars, so their statuses are known now.
         var (feeds, _) = SetupService.GetCalendars(_pin);
         _calendars = feeds ?? _calendars;
+    }
+
+    private void StartAddingCalendar()
+    {
+        _addingCalendar = true;
+        _calendarResult = null;
+    }
+
+    private async Task PickCalendarColorAsync(CalendarFeedSummary feed, string color)
+    {
+        _colorPickerId = null;
+        await UpdateCalendarAsync(feed, feed.Name, color);
     }
 
     private async Task TestCalendarAsync()
@@ -859,6 +973,7 @@
             _calendarResult = await SetupService.AddCalendarAsync(_pin, _newCalendarName, _newCalendarUrl, _newCalendarColor);
             if (_calendarResult.Ok)
             {
+                _addingCalendar = false;
                 _newCalendarUrl = "";
                 _newCalendarName = "";
                 _newCalendarColor = CalendarFeeds.Palette[(_calendars.Count + 1) % CalendarFeeds.Palette.Count];

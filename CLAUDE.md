@@ -86,7 +86,9 @@ A fresh **Blazor Server** photo-frame app that displays photos from an existing,
 - [x] Blurred background behind photos that don't fill the screen (`.frame-bg`, same URL so no extra download)
 - [x] Hover buttons for mouse users (`@media (hover: hover)` so iOS sticky-hover can't strand them; hidden when idle)
 - [x] Clock (tablet's own time zone/locale, filled by frame.js) and per-item corner placement (`FrameWidgets.razor`, shared with the setup preview)
-- [x] Calendar: iCal (ICS) links added on setup step 4 (stored encrypted, `SettingsStore.SaveCalendarFeedsAsync`),
+- [x] Display step layout: one collapsible `SettingsPanel` per feature (switch + summary in the header; options only
+      while it's on and open); preview beside the settings on wide screens, pinned to the top on phones
+- [x] Calendar: iCal (ICS) links added in the Display step's Calendar panel (saved immediately; stored encrypted, `SettingsStore.SaveCalendarFeedsAsync`),
       parsed with Ical.Net (repeats, exceptions, all-day, Windows/IANA time zones) by `Core/Calendar/CalendarService`
       (in-memory, refresh every 15 min, ETag, keeps last good copy). `CalendarAgendaBuilder` lays it out for both the
       frame (`GET frame/calendar?tz=`, tablet's time zone + language) and the setup preview. Step 3 styles it:
