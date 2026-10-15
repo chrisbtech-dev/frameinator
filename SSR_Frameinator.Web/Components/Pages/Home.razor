@@ -2,7 +2,8 @@
 @attribute [ExcludeFromInteractiveRouting]
 @layout FrameLayout
 @using System.Text.Json
-@inject ApiClient Api
+@using SSR_Frameinator.Core.Assets
+@inject FrameService Frame
 @inject NavigationManager Nav
 
 @* Static SSR only. This page is what the iPad Air 1 (Safari 12) loads, so no Blazor
@@ -94,7 +95,7 @@
 
     protected override async Task OnInitializedAsync()
     {
-        var next = await Api.GetNextAssetAsync();
+        var next = await Frame.GetNextAsync();
         if (next is null)
         {
             return;

@@ -13,7 +13,7 @@ A fresh **Blazor Server** photo-frame app that displays photos from an existing,
 - **Server-rendered.** Logic stays on the server. Target device is an **iPad Air 1 (iOS 12.5.7 / Safari 12)**.
 - **Frame page is static SSR with no Blazor script.** .NET 10's `blazor.web.js` uses `?.`, `??`, `||=` and class `static {}` blocks, which Safari 12 can't parse, so Interactive Server (and MudBlazor) can't run there. The frame page is `[ExcludeFromInteractiveRouting]`, and `App.razor` omits `blazor.web.js` for it. `wwwroot/frame.js` (hand-written ES5) polls `frame/next` and cross-fades two `<img>` elements; `<noscript>` meta-refresh is the fallback.
 - **Interactive Blazor only on admin pages** (setup/settings), which are used from a modern phone/PC.
-- **Projects:** `Web` (Blazor pages + `/frame/*` proxy endpoints, the only thing the browser talks to), `Api` (Immich client, pool, image streaming), `AppHost` (Aspire), `ServiceDefaults`. The API ↔ Web contract is `GET /assets/next` → `{id}` and `GET /assets/{id}/image` → bytes (currently placeholders in `Api/Program.cs`).
+- **One app, one image (merged in v0.2.0 for easy sharing).** Projects: `Web` (the host: Blazor pages, `/frame/*` endpoints, access key; the only thing the browser talks to), `Core` (class library hosted in-process by Web: Immich client, photo pool, settings store, setup PIN, `SetupService`, `FrameService`; registered via `builder.AddFrameinatorCore()`), `Contracts` (shared records), `Core.Tests`, `AppHost` (Aspire, runs Web only), `ServiceDefaults`. There are no internal HTTP APIs: pages call Core's services directly.
 - **API key stays server-side.** The browser never sees it; images are proxied through the server.
 - **Minimal required config: Immich URL + API key.** Everything else is optional with a working default.
 
@@ -68,7 +68,7 @@ A fresh **Blazor Server** photo-frame app that displays photos from an existing,
 - [x] Write config out on success: `data/settings.json` (key encrypted with Data Protection, keys in `data/keys`)
 - [x] Step 2: album picker (`GET/PUT /setup/albums`), empty selection = default pool
 - [x] Lock down `/setup` after first run: setup PIN (generated, shown once, logged at every start; or `Setup__Pin`),
-      enforced by the API (`SetupPinFilter`), 5 wrong guesses = 1 minute block
+      enforced in-process by `SetupService` (no setup HTTP endpoints), 5 wrong guesses = 1 minute block
 - [ ] Album cover thumbnails in the picker (needs the image proxy)
 
 ### 6. Image rotation + transitions (frontend)
@@ -76,7 +76,7 @@ A fresh **Blazor Server** photo-frame app that displays photos from an existing,
 - [x] ES5 `frame.js` polls `frame/next` (replaces the SignalR push idea; Safari 12 can't run Blazor's script)
 - [x] Light CSS opacity cross-fade between two `<img>` elements
 - [x] Configurable interval (setup step 3, `Display:IntervalSeconds`, default 30, clamped 5–3600)
-- [x] Server decides "next": `PhotoPoolService` shuffle-bag (tests in `SSR_Frameinator.Api.Tests`)
+- [x] Server decides "next": `PhotoPoolService` shuffle-bag (tests in `SSR_Frameinator.Core.Tests`)
 - [x] Info overlay: date taken, location, description (each a toggle; details via `GET /api/assets/{id}`). People was tried and dropped.
 - [x] Text sizes: photo info, clock time and clock date each 50–250% (inline font-size from `FrameWidgets.razor`)
 - [x] Slow zoom + pan (`.kb-1`…`.kb-4` keyframes in app.css), pauses with the slideshow
@@ -90,8 +90,9 @@ A fresh **Blazor Server** photo-frame app that displays photos from an existing,
 - [ ] Test on the actual iPad Air 1
 
 ### 8. Docker
-- [x] Dockerfile per app (repo-root context, `$BUILDPLATFORM` cross-compile for amd64 + arm64, non-root, `/data`)
-- [x] `docker-compose.yml`: only `web` publishes a port; `api` internal; named volumes `api-data`, `web-data`
+- [x] One image (v0.2.0+): `Dockerfile` at the repo root (`$BUILDPLATFORM` cross-compile for amd64 + arm64,
+      non-root, `/data`). v0.1.0 shipped two images (`-api`, `-web`); those GHCR packages are now unused.
+- [x] `docker-compose.yml`: one `frameinator` service, one named volume `frameinator-data`
 - [x] Health checks without curl: `dotnet App.dll --healthcheck` (ServiceDefaults); `/health` mapped in all environments
 - [x] GHCR workflow (`.github/workflows/docker.yml`) on `v*.*.*` tags; images stay private (VM pulls with a
       classic token that only has `read:packages`)

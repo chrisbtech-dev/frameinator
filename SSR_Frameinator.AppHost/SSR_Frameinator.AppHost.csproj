@@ -2,7 +2,6 @@
 
     <ItemGroup>
       <ProjectReference Include="..\SSR_Frameinator.Web\SSR_Frameinator.Web.csproj" />
-      <ProjectReference Include="..\SSR_Frameinator.Api\SSR_Frameinator.Api.csproj" />
     </ItemGroup>
 
     <PropertyGroup>

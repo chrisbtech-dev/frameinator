@@ -1,5 +1,6 @@
-using Microsoft.AspNetCore.DataProtection;
 using Microsoft.Extensions.Options;
+using SSR_Frameinator.Core;
+using SSR_Frameinator.Core.Dev;
 using SSR_Frameinator.Web.Access;
 using SSR_Frameinator.Web.Components;
 using SSR_Frameinator.Web.Frame;
@@ -18,21 +19,16 @@ builder.AddServiceDefaults();
 builder.Services.AddRazorComponents()
     .AddInteractiveServerComponents();
 
-// Data Protection keys (used for the setup page's antiforgery tokens and Blazor circuits) are kept in data/,
-// so a container restart doesn't invalidate open setup pages. In Docker, mount a volume here.
-var dataDir = builder.Configuration["DataPath"] ?? Path.Combine(builder.Environment.ContentRootPath, "data");
-builder.Services.AddDataProtection()
-    .PersistKeysToFileSystem(new DirectoryInfo(Path.Combine(dataDir, "keys")))
-    .SetApplicationName("SSR_Frameinator.Web");
-
-// Resolved via service discovery: Aspire injects the API's address in development; in Docker it's
-// services__api__http__0=http://api:8080. Prefers https, falls back to http.
-builder.Services.AddHttpClient<ApiClient>(client => client.BaseAddress = new Uri("https+http://api"));
+// Frameinator itself (SSR_Frameinator.Core): settings in data/, Data Protection, the Immich clients, the photo
+// pool, the setup PIN, and the services the pages call in-process.
+builder.AddFrameinatorCore();
 
 // Optional access key for exposing Frameinator outside the home network (env Access__Key). Off when empty.
 builder.Services.AddOptions<AccessOptions>().BindConfiguration("Access");
 
 var app = builder.Build();
+
+await app.InitializeFrameinatorCoreAsync();
 
 var access = app.Services.GetRequiredService<IOptions<AccessOptions>>().Value;
 if (access.Enabled && access.Key.Trim().Length < AccessOptions.RecommendedMinLength)
@@ -64,6 +60,11 @@ app.MapStaticAssets();
 app.MapFrameEndpoints();
 app.MapRazorComponents<App>()
     .AddInteractiveServerRenderMode();
+
+if (app.Environment.IsDevelopment())
+{
+    app.MapFrameinatorDevEndpoints(); // /dev/immich/*, /dev/pool: for Rider's HTTP client
+}
 
 app.Run();
 return 0;

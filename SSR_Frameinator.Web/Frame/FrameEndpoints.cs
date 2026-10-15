@@ -1,8 +1,10 @@
+using SSR_Frameinator.Core.Assets;
+
 namespace SSR_Frameinator.Web.Frame;
 
 /// <summary>
-/// Plain HTTP endpoints polled by wwwroot/frame.js. Images are proxied through here so the
-/// browser only ever talks to the Web app (the API and Immich stay unreachable to it).
+/// Plain HTTP endpoints polled by wwwroot/frame.js. Images are proxied through here so the browser
+/// never talks to Immich (and never sees its address or API key).
 /// </summary>
 public static class FrameEndpoints
 {
@@ -13,19 +15,20 @@ public static class FrameEndpoints
     {
         var group = app.MapGroup("/frame");
 
-        group.MapGet("/next", async (ApiClient api, HttpContext context, CancellationToken ct) =>
+        group.MapGet("/next", async (FrameService frame, HttpContext context, CancellationToken ct) =>
         {
             context.Response.Headers.CacheControl = "no-store";
 
-            var next = await api.GetNextAssetAsync(ct);
+            // 503 when there's nothing to show yet (e.g. not set up): frame.js keeps waiting and retrying.
+            var next = await frame.GetNextAsync(ct);
             return next is null
                 ? Results.StatusCode(StatusCodes.Status503ServiceUnavailable)
                 : Results.Json(FrameSlide.From(next, FrameCulture.FromRequest(context.Request)));
         });
 
-        group.MapGet("/image/{id}", async (string id, ApiClient api, HttpContext context, CancellationToken ct) =>
+        group.MapGet("/image/{id}", async (string id, FrameService frame, HttpContext context, CancellationToken ct) =>
         {
-            var upstream = await api.GetImageAsync(id, ct);
+            var upstream = await frame.OpenImageAsync(id, ct);
             if (!upstream.IsSuccessStatusCode)
             {
                 var status = (int)upstream.StatusCode;
@@ -33,6 +36,7 @@ public static class FrameEndpoints
                 return Results.StatusCode(status);
             }
 
+            // Stream straight through; the response is disposed once the body has been sent.
             context.Response.RegisterForDispose(upstream);
             context.Response.Headers.CacheControl = "private, max-age=86400";
 

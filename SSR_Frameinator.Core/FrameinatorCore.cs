@@ -1,0 +1,114 @@
+using Microsoft.AspNetCore.DataProtection;
+using Microsoft.Extensions.Options;
+using SSR_Frameinator.Core.Assets;
+using SSR_Frameinator.Core.Display;
+using SSR_Frameinator.Core.Immich;
+using SSR_Frameinator.Core.Services;
+using SSR_Frameinator.Core.Settings;
+using SSR_Frameinator.Core.Setup;
+
+namespace SSR_Frameinator.Core;
+
+/// <summary>Registers Frameinator's server-side services in the hosting (Web) app.</summary>
+public static class FrameinatorCore
+{
+    /// <summary>
+    /// Settings storage, Data Protection, the Immich clients, the photo pool, the setup PIN and the services the
+    /// pages use (<see cref="SetupService"/>, <see cref="FrameService"/>).
+    /// </summary>
+    public static WebApplicationBuilder AddFrameinatorCore(this WebApplicationBuilder builder)
+    {
+        // ---- Persistent settings ------------------------------------------------------------------
+        // data/ holds settings.json (written by the setup page) and the Data Protection keys that encrypt the
+        // API key and PIN inside it (also used for the setup page's antiforgery tokens). In Docker, mount a
+        // volume here; losing it means running setup again.
+        var dataDir = builder.Configuration["DataPath"] ?? Path.Combine(builder.Environment.ContentRootPath, "data");
+        var settingsPath = Path.Combine(dataDir, "settings.json");
+
+        // Added last, so values saved by the setup page win over appsettings and environment variables
+        // (env vars then act as the initial connection until setup saves one).
+        builder.Configuration.AddJsonFile(settingsPath, optional: true, reloadOnChange: true);
+
+        // The application name must stay "SSR_Frameinator": it's part of how saved secrets are encrypted.
+        builder.Services.AddDataProtection()
+            .PersistKeysToFileSystem(new DirectoryInfo(Path.Combine(dataDir, "keys")))
+            .SetApplicationName("SSR_Frameinator");
+
+        builder.Services.AddSingleton(sp => new SettingsStore(settingsPath, sp.GetRequiredService<IDataProtectionProvider>()));
+
+        builder.Services.AddOptions<ImmichOptions>()
+            .BindConfiguration("Immich")
+            .PostConfigure<SettingsStore>((options, store) =>
+            {
+                // Coerce at the boundary: nothing downstream should see nulls or a half-usable URL.
+                options.ServerUrl = ImmichOptions.NormalizeServerUrl(options.ServerUrl);
+                if (!ImmichOptions.IsValidServerUrl(options.ServerUrl))
+                {
+                    options.ServerUrl = "";
+                }
+
+                // A key saved by the setup page wins; if it can't be decrypted (data/keys lost), fall back to
+                // a plain-text key from the environment, or to "not configured".
+                var savedKey = store.Unprotect(options.ApiKeyProtected);
+                options.ApiKey = (savedKey ?? options.ApiKey ?? "").Trim();
+                options.AlbumIds ??= [];
+            });
+
+        // Frame display settings (setup page step 3). All optional; ToSettings() clamps the numbers.
+        builder.Services.AddOptions<DisplayOptions>().BindConfiguration("Display");
+
+        // Setup PIN: once Frameinator is configured, changing settings needs it. A PIN set via configuration
+        // (env Setup__Pin) wins; otherwise a generated one is saved (encrypted) in settings.json.
+        builder.Services.AddOptions<SetupOptions>()
+            .BindConfiguration("Setup")
+            .PostConfigure<SettingsStore>((options, store) =>
+            {
+                var custom = (options.Pin ?? "").Trim();
+                options.IsCustom = custom.Length > 0;
+                options.EffectivePin = options.IsCustom ? custom : store.UnprotectPin(options.PinProtected) ?? "";
+            });
+        builder.Services.AddSingleton(TimeProvider.System);
+        builder.Services.AddSingleton<SetupPinGuard>();
+
+        // ---- Immich clients -----------------------------------------------------------------------
+        // Saved-settings client: ImmichAuthHandler points it at the current server and adds the key per request.
+        builder.Services.AddTransient<ImmichAuthHandler>();
+        builder.Services.AddHttpClient<PhotoFetchService>(client => client.BaseAddress = ImmichAuthHandler.PlaceholderBase)
+            .AddHttpMessageHandler<ImmichAuthHandler>();
+        builder.Services.AddTransient<IAssetSource>(sp => sp.GetRequiredService<PhotoFetchService>());
+
+        // Probe client for the setup page's Test button: tests values that aren't saved yet. No retries, so a
+        // wrong address fails in seconds instead of after the standard resilience handler's backoff.
+        // RemoveAllResilienceHandlers is marked experimental (EXTEXP0001) but is the supported way to opt one
+        // client out of the resilience handler that AddServiceDefaults adds to every HttpClient.
+#pragma warning disable EXTEXP0001
+        builder.Services.AddHttpClient<ImmichProbe>(client => client.Timeout = TimeSpan.FromSeconds(10))
+            .RemoveAllResilienceHandlers();
+#pragma warning restore EXTEXP0001
+
+        // ---- Photo pool ---------------------------------------------------------------------------
+        // Singleton: one shuffle-bag shared by every frame. It resolves the asset source per rebuild
+        // (the source is a typed HttpClient, which shouldn't be captured for the app's lifetime).
+        builder.Services.AddSingleton<IPhotoPool>(sp => new PhotoPoolService(
+            () => sp.GetRequiredService<IAssetSource>(),
+            sp.GetRequiredService<IOptionsMonitor<ImmichOptions>>(),
+            sp.GetRequiredService<ILogger<PhotoPoolService>>()));
+
+        // ---- What the pages use -------------------------------------------------------------------
+        builder.Services.AddScoped<SetupService>();
+        builder.Services.AddScoped<FrameService>();
+
+        return builder;
+    }
+
+    /// <summary>
+    /// Makes sure a setup PIN exists before the first request, and prints it so whoever runs the server can find
+    /// it (e.g. <c>docker compose logs</c>).
+    /// </summary>
+    public static async Task InitializeFrameinatorCoreAsync(this WebApplication app)
+    {
+        var setupPin = app.Services.GetRequiredService<SetupPinGuard>();
+        await setupPin.EnsurePinAsync();
+        setupPin.LogPin();
+    }
+}

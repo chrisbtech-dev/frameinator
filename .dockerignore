@@ -12,4 +12,5 @@
 
 # Not part of the images.
 SSR_Frameinator.AppHost/
-SSR_Frameinator.Api.Tests/
+SSR_Frameinator.Core.Tests/
+SSR_Frameinator.Api/

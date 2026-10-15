@@ -2,15 +2,16 @@
 @rendermode InteractiveServer
 @using System.Globalization
 @using SSR_Frameinator.Web.Access
-@inject ApiClient Api
+@using SSR_Frameinator.Core.Setup
+@inject SetupService SetupService
 @inject IOptions<AccessOptions> Access
 @inject NavigationManager Nav
 
 @* Admin page: used from a modern phone/PC, so Interactive Server is fine here
    (unlike the frame page, which must stay static for Safari 12).
    The prerender pass only renders the shell (and <PageTitle>); data loads once the circuit is interactive,
-   so the API is called once per visit, not twice.
-   The API key only travels browser -> Web -> Api when testing/saving; it's never sent back. *@
+   so the setup service is called once per visit, not twice.
+   The Immich API key only travels from the browser to the server when testing/saving; it's never sent back. *@
 
 <PageTitle>Setup · Frameinator</PageTitle>
 
@@ -32,17 +33,17 @@
     }
     else if (_status is null)
     {
-        <p class="result error" role="alert">Couldn't reach the Frameinator API. Check that it's running.</p>
+        <p class="result error" role="alert">Couldn't load the setup status.</p>
         <button type="button" class="secondary" @onclick="LoadAsync">Try again</button>
     }
     else if (_status.Locked && !_unlocked)
     {
-        @* Once Frameinator is set up, changing anything needs the setup PIN (checked by the API). *@
+        @* Once Frameinator is set up, changing anything needs the setup PIN (checked by SetupService). *@
         <section class="card">
             <h2>Setup is locked</h2>
             <p class="intro">
                 Enter the setup PIN to change Frameinator's settings. It was shown when Frameinator was first set up,
-                and it's printed in the API's log every time it starts (with Docker: <code>docker compose logs api</code>).
+                and it's printed in Frameinator's log every time it starts (with Docker: <code>docker compose logs</code>).
             </p>
             <form class="pin-form" @onsubmit="UnlockAsync">
                 <label for="setup-pin" class="visually-hidden">Setup PIN</label>
@@ -67,7 +68,7 @@
                 <h2>Your setup PIN: <span class="pin">@_newPin</span></h2>
                 <p>
                     Write it down. You'll need it to change these settings later; anyone else on your network who
-                    opens this page will be asked for it. It's also printed in the API's log every time it starts.
+                    opens this page will be asked for it. It's also printed in Frameinator's log every time it starts.
                 </p>
                 <button type="button" class="secondary" @onclick="() => _newPin = null">Got it</button>
             </section>
@@ -364,8 +365,9 @@
 @code {
     private enum BusyAction { None, Unlocking, Testing, SavingConnection, SavingAlbums, SavingDisplay }
 
-    // Setup PIN: once set up, the API needs it (as X-Setup-Pin) for anything that changes settings.
+    // Setup PIN: once set up, SetupService needs it for anything that changes settings or reads Immich data.
     private bool _unlocked;
+    private string? _pin; // passed to SetupService, which checks it on every call once setup is locked
     private string _pinInput = "";
     private string? _pinError;
     private string? _newPin; // the generated PIN, shown once right after the first setup
@@ -454,7 +456,7 @@
     private async Task LoadAsync()
     {
         _loading = true;
-        _status = await Api.GetSetupStatusAsync();
+        _status = SetupService.GetStatus();
         _loading = false;
 
         _editingConnection = _status is { Configured: false };
@@ -476,14 +478,14 @@
         try
         {
             var pin = _pinInput.Trim();
-            var result = await Api.UnlockAsync(pin);
+            var result = SetupService.Unlock(pin);
             if (!result.Ok)
             {
                 _pinError = result.Message;
                 return;
             }
 
-            Api.UsePin(pin);
+            _pin = pin;
             _unlocked = true;
             _pinInput = "";
             await LoadAsync();
@@ -498,7 +500,7 @@
 
     private async Task LoadDisplayAsync()
     {
-        _savedDisplay = await Api.GetDisplayAsync();
+        _savedDisplay = SetupService.GetDisplay();
         _displayModel = _savedDisplay is null ? null : DisplayModel.From(_savedDisplay);
         _displayResult = null;
     }
@@ -508,7 +510,7 @@
         _previewLoading = true;
         try
         {
-            var preview = await Api.GetDisplayPreviewAsync();
+            var preview = await SetupService.GetPreviewAsync(_pin);
             _previewAssetId = preview?.AssetId;
             _previewDetails = preview?.Details ?? SamplePreview.Details;
             _previewIsSample = preview is null;
@@ -533,7 +535,7 @@
         try
         {
             var settings = _displayModel.ToSettings();
-            var error = await Api.SaveDisplayAsync(settings);
+            var error = await SetupService.SaveDisplayAsync(_pin, settings);
             if (error is not null)
             {
                 _displayResult = (false, error);
@@ -572,7 +574,7 @@
         try
         {
             var values = CurrentValues();
-            _connectionResult = await Api.TestConnectionAsync(new SetupConnectionRequest(values.Url, values.Key));
+            _connectionResult = await SetupService.TestConnectionAsync(_pin, new SetupConnectionRequest(values.Url, values.Key));
             _testedValues = _connectionResult.Ok ? values : null;
         }
         finally
@@ -592,7 +594,7 @@
         try
         {
             var values = CurrentValues();
-            var result = await Api.SaveConnectionAsync(new SetupConnectionRequest(values.Url, values.Key));
+            var result = await SetupService.SaveConnectionAsync(_pin, new SetupConnectionRequest(values.Url, values.Key));
             if (!result.Ok)
             {
                 _connectionResult = result;
@@ -600,16 +602,16 @@
                 return;
             }
 
-            // First setup: the API locks setup now and hands over the generated PIN once. Keep using it for this
+            // First setup: setup locks now and SetupService hands over the generated PIN once. Keep using it for this
             // visit (so the next steps work) and show it so it can be written down.
             if (result.SetupPin is { } pin)
             {
-                Api.UsePin(pin);
+                _pin = pin;
                 _unlocked = true;
                 _newPin = pin;
             }
 
-            ResetForm(); // drop the key from memory now that the API has it
+            ResetForm(); // drop the key from memory now that it has been saved
             await LoadAsync();
         }
         finally
@@ -637,7 +639,7 @@
         _albumsError = null;
         _albumsResult = null;
 
-        var (albums, error) = await Api.GetAlbumsAsync();
+        var (albums, error) = await SetupService.GetAlbumsAsync(_pin);
         _albumsLoading = false;
 
         if (albums is null)
@@ -681,7 +683,7 @@
         _busyAction = BusyAction.SavingAlbums;
         try
         {
-            var error = await Api.SaveAlbumsAsync(_selected.ToList());
+            var error = await SetupService.SaveAlbumsAsync(_pin, _selected.ToList());
             if (error is not null)
             {
                 _albumsResult = (false, error);

@@ -12,12 +12,18 @@ sees your Immich address or API key.
 
 ## Run it with Docker
 
-All you need is [`docker-compose.yml`](docker-compose.yml) from this repository:
+It's a single container. With Docker Compose, all you need is [`docker-compose.yml`](docker-compose.yml):
 
 ```bash
 git clone https://github.com/chrisbtech-dev/SSR-Frameinator.git
 cd SSR-Frameinator
 docker compose up -d
+```
+
+Or with plain Docker:
+
+```bash
+docker run -d --name frameinator --restart unless-stopped -p 8080:8080 -v frameinator-data:/data ghcr.io/chrisbtech-dev/ssr-frameinator:latest
 ```
 
 Then:
@@ -31,19 +37,19 @@ Then:
 3. Write down the **setup PIN** shown after saving. You'll need it to change settings later.
 4. Pick albums and adjust the display, then open `http://<your-server>:8080/` on the tablet.
 
-> The images are currently private: `docker login ghcr.io` with a GitHub token that has `read:packages`
-> before pulling, or build them yourself with `docker compose up -d --build` from a clone of this repository.
+> The image is currently private: `docker login ghcr.io` with a GitHub token that has `read:packages`
+> before pulling, or build it yourself with `docker compose up -d --build` from a clone of this repository.
 
 ### Setup PIN
 
 Once Frameinator is set up, changing anything on `/setup` needs the PIN, so other people on your network
-can't change your frame. It's shown once at the end of setup and printed in the API's log at every start:
+can't change your frame. It's shown once at the end of setup and printed in the log at every start:
 
 ```bash
-docker compose logs api | grep "Setup PIN"
+docker compose logs | grep "Setup PIN"
 ```
 
-To choose your own, set `Setup__Pin` on the `api` service. Five wrong guesses block setup for a minute.
+To choose your own, set `Setup__Pin`. Five wrong guesses block setup for a minute.
 
 ### Reaching it from outside your network
 
@@ -61,29 +67,31 @@ keep it in the tablet's bookmark or home-screen link: on iOS, a home-screen app 
 page shows the full link after you unlock it. Health checks and static CSS/JS stay reachable without the key;
 the setup PIN still protects changing settings.
 
-Only the `web` service needs to be behind the proxy (the API has no published port). The proxy must allow
-**WebSockets** (the setup page uses them; in Nginx Proxy Manager, turn on "Websockets Support"). If the proxy
-runs in Docker too, either put it on the same Docker network and point it at `web:8080`, or point it at the
-host's address. Set `FRAMEINATOR_BIND=127.0.0.1` when the proxy runs directly on the same host.
+The reverse proxy must allow **WebSockets** (the setup page uses them; in Nginx Proxy Manager, turn on
+"Websockets Support"). If the proxy runs in Docker too, either put it on the same Docker network and point it
+at `frameinator:8080`, or point it at the host's address. Set `FRAMEINATOR_BIND=127.0.0.1` when the proxy runs
+directly on the same host.
 
 ### Settings and data
 
 Everything the setup page saves (the Immich address, the API key encrypted, albums, display options and the
-PIN) lives in the `api-data` volume. Keep that volume and you keep your settings; delete it to start over.
+PIN) lives in the `frameinator-data` volume, mounted at `/data`. Keep that volume and you keep your settings;
+delete it to start over.
 
-| Variable (on `api`) | Purpose |
+| Environment variable | Purpose |
 |---|---|
 | `Setup__Pin` | Your own setup PIN instead of the generated one |
 | `Immich__ServerUrl`, `Immich__ApiKey` | Connect without the setup page (anything saved on the setup page wins) |
+| `Access__Key` | Access key required for everything; empty = none (home network). In compose: `FRAMEINATOR_ACCESS_KEY` |
 | `TZ` | Time zone for log timestamps only; the frame's clock uses the tablet's own time zone |
 
-| Variable (on `web`) | Purpose |
+| Compose setting (in `.env` or your shell) | Purpose |
 |---|---|
-| `FRAMEINATOR_PORT` (in `.env` or your shell) | Port on the server, default `8080` |
-| `FRAMEINATOR_BIND` (in `.env` or your shell) | Address to listen on, default all; `127.0.0.1` when a reverse proxy on the same host fronts it |
-| `FRAMEINATOR_ACCESS_KEY` (in `.env` or your shell) | Access key required for everything; empty = none (home network) |
+| `FRAMEINATOR_PORT` | Port on the server, default `8080` |
+| `FRAMEINATOR_BIND` | Address to listen on, default all; `127.0.0.1` when a reverse proxy on the same host fronts it |
+| `FRAMEINATOR_ACCESS_KEY` | Sets `Access__Key` |
 
-Bind mounts instead of the named volumes need to be writable by the containers' non-root user:
+A bind mount instead of the named volume needs to be writable by the container's non-root user:
 `sudo chown -R 1654 ./data`.
 
 ### Tablet tips
@@ -94,9 +102,11 @@ Bind mounts instead of the named volumes need to be writable by the containers' 
 
 ## Development
 
-The solution is a .NET 10 Aspire app: `SSR_Frameinator.AppHost` runs the `Web` and `Api` projects together.
-Run the AppHost from Rider/Visual Studio or `dotnet run --project SSR_Frameinator.AppHost`. Settings are saved
-in `SSR_Frameinator.Api/data/` (git-ignored). Tests: `dotnet test SSR_Frameinator.Api.Tests`.
+A .NET 10 solution: `SSR_Frameinator.Web` is the app (pages, the frame's endpoints) and hosts
+`SSR_Frameinator.Core` (Immich client, photo pool, settings, setup PIN) in-process. `SSR_Frameinator.AppHost`
+runs it under Aspire: run the AppHost from Rider/Visual Studio or `dotnet run --project SSR_Frameinator.AppHost`.
+Settings are saved in `SSR_Frameinator.Web/data/` (git-ignored). In Development, `/dev/immich/*` and `/dev/pool`
+help poke at Immich and the pool. Tests: `dotnet test SSR_Frameinator.Core.Tests`.
 
 Releases: pushing a `v*.*.*` tag builds `linux/amd64` and `linux/arm64` images and publishes them to GHCR
 (`.github/workflows/docker.yml`).

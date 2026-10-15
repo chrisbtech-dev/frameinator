@@ -1,0 +1,361 @@
+using System.Net;
+using System.Text.Json;
+using Microsoft.Extensions.Options;
+using SSR_Frameinator.Core.Assets;
+using SSR_Frameinator.Core.Display;
+using SSR_Frameinator.Core.Immich;
+using SSR_Frameinator.Core.Services;
+using SSR_Frameinator.Core.Settings;
+using SSR_Frameinator.Contracts.Frame;
+using SSR_Frameinator.Contracts.Setup;
+
+namespace SSR_Frameinator.Core.Setup;
+
+/// <summary>
+/// Everything behind the setup page, called in-process by the page (there are no setup HTTP endpoints).
+/// Once Frameinator is set up, anything that changes settings or reads Immich data needs the setup PIN:
+/// each such method takes it and checks it with <see cref="SetupPinGuard"/> (same rules and lockout as before).
+/// Only the status, the display settings and unlocking work without it.
+/// </summary>
+public sealed class SetupService(
+    IOptionsMonitor<ImmichOptions> immichOptions,
+    IOptionsMonitor<DisplayOptions> displayOptions,
+    SetupPinGuard guard,
+    SettingsStore store,
+    ImmichProbe probe,
+    PhotoFetchService photos,
+    IPhotoPool pool,
+    IConfiguration configuration)
+{
+    private const int MaxAlbums = 200;
+    private const int PreviewAttempts = 5;
+    private const string TooManyAttempts = "Too many wrong PINs. Wait a minute and try again.";
+
+    // ---- Open (no PIN) ------------------------------------------------------------------------
+
+    public SetupStatusResponse GetStatus()
+    {
+        var current = immichOptions.CurrentValue;
+        return new SetupStatusResponse(
+            current.IsConfigured,
+            current.IsConfigured ? current.ServerUrl : null,
+            SavedBySetup: current.ApiKeyProtected.Length > 0,
+            current.AlbumIds,
+            Locked: guard.IsLocked);
+    }
+
+    /// <summary>Display settings don't need Immich, so they're readable before (or without) a connection.</summary>
+    public DisplaySettings GetDisplay() => displayOptions.CurrentValue.ToSettings();
+
+    /// <summary>Checks a PIN without changing anything; the page then passes it to the other methods.</summary>
+    public SetupUnlockResponse Unlock(string? pin)
+    {
+        if (!guard.IsLocked)
+        {
+            return new SetupUnlockResponse(true, "Setup isn't locked.");
+        }
+
+        return guard.Check(pin) switch
+        {
+            PinCheck.Ok => new SetupUnlockResponse(true, "Unlocked."),
+            PinCheck.TooManyAttempts => new SetupUnlockResponse(false, TooManyAttempts),
+            _ => new SetupUnlockResponse(false, "That PIN isn't right."),
+        };
+    }
+
+    // ---- Need the PIN once set up ---------------------------------------------------------------
+
+    /// <summary>Tests a connection without saving anything.</summary>
+    public async Task<SetupTestResponse> TestConnectionAsync(string? pin, SetupConnectionRequest request, CancellationToken ct = default)
+    {
+        if (Authorize(pin) is { } denied)
+        {
+            return SetupTestResponse.Failed(denied);
+        }
+
+        return TryNormalize(request, out var serverUrl, out var apiKey, out var invalid)
+            ? await RunTestAsync(serverUrl, apiKey, ct)
+            : invalid!;
+    }
+
+    /// <summary>Tests the connection again, then saves it if the test passes.</summary>
+    public async Task<SetupTestResponse> SaveConnectionAsync(string? pin, SetupConnectionRequest request, CancellationToken ct = default)
+    {
+        if (Authorize(pin) is { } denied)
+        {
+            return SetupTestResponse.Failed(denied);
+        }
+
+        if (!TryNormalize(request, out var serverUrl, out var apiKey, out var invalid))
+        {
+            return invalid!;
+        }
+
+        var test = await RunTestAsync(serverUrl, apiKey, ct);
+        if (!test.Ok)
+        {
+            return test;
+        }
+
+        var firstSetup = !guard.IsLocked;
+        await store.SaveConnectionAsync(serverUrl, apiKey, ct);
+        ReloadNow();
+
+        // The very first save is when setup becomes locked: hand the generated PIN to the person doing it,
+        // once, so they can write it down. (A PIN chosen via Setup__Pin is never handed out.)
+        var newPin = firstSetup && !guard.IsCustom ? guard.Pin : null;
+
+        return test with { Message = $"Saved. {test.Message}", SetupPin = newPin };
+    }
+
+    /// <summary>Albums visible to the saved connection, plus the current selection; or an error message.</summary>
+    public async Task<(SetupAlbumsResponse? Albums, string? Error)> GetAlbumsAsync(string? pin, CancellationToken ct = default)
+    {
+        if (Authorize(pin) is { } denied)
+        {
+            return (null, denied);
+        }
+
+        if (!immichOptions.CurrentValue.IsConfigured)
+        {
+            return (null, "Connect to Immich first.");
+        }
+
+        var result = await photos.GetAlbumsAsync(ct);
+        if (!result.Success || result.Data is null)
+        {
+            return (null, result.Message);
+        }
+
+        var albums = result.Data.Albums
+            .Select(a => new AlbumSummary(a.Id, a.AlbumName, a.AssetCount, a.Shared))
+            .OrderBy(a => a.Name, StringComparer.CurrentCultureIgnoreCase)
+            .ToList();
+
+        return (new SetupAlbumsResponse(albums, immichOptions.CurrentValue.AlbumIds), null);
+    }
+
+    /// <summary>Saves the album selection (empty = the default pool). Returns null on success, otherwise an error.</summary>
+    public async Task<string?> SaveAlbumsAsync(string? pin, IReadOnlyList<string>? albumIds, CancellationToken ct = default)
+    {
+        if (Authorize(pin) is { } denied)
+        {
+            return denied;
+        }
+
+        if (!immichOptions.CurrentValue.IsConfigured)
+        {
+            return "Connect to Immich first.";
+        }
+
+        var ids = (albumIds ?? [])
+            .Where(id => !string.IsNullOrWhiteSpace(id))
+            .Select(id => id.Trim())
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        if (ids.Count > MaxAlbums || ids.Any(id => !Guid.TryParse(id, out _)))
+        {
+            return "Album IDs must be Immich album UUIDs.";
+        }
+
+        await store.SaveAlbumsAsync(ids, ct);
+        ReloadNow();
+        return null;
+    }
+
+    /// <summary>Saves display settings (interval and text sizes are clamped). Returns null on success, otherwise an error.</summary>
+    public async Task<string?> SaveDisplayAsync(string? pin, DisplaySettings settings, CancellationToken ct = default)
+    {
+        if (Authorize(pin) is { } denied)
+        {
+            return denied;
+        }
+
+        await store.SaveDisplayAsync(settings, ct);
+        ReloadNow();
+        return null;
+    }
+
+    /// <summary>
+    /// A real photo for the Display step's preview, with all its details (the page applies the unsaved toggles).
+    /// Tries a few random photos and keeps the one with the most details (a date and a location show the overlay
+    /// off best). Null = no photo (or no PIN); the page then shows its bundled sample.
+    /// </summary>
+    public async Task<DisplayPreviewResponse?> GetPreviewAsync(string? pin, CancellationToken ct = default)
+    {
+        if (Authorize(pin) is not null)
+        {
+            return null;
+        }
+
+        var everything = DisplaySettings.Default with { ShowDate = true, ShowLocation = true, ShowDescription = true };
+        DisplayPreviewResponse? best = null;
+        var bestScore = -1;
+
+        for (var attempt = 0; attempt < PreviewAttempts; attempt++)
+        {
+            if (await pool.SampleAsync(ct) is not { } id)
+            {
+                break;
+            }
+
+            var asset = await photos.GetAssetAsync(id, ct);
+            var details = asset is { Success: true, Data: not null }
+                ? AssetDetailsMapper.Map(asset.Data, everything)
+                : new AssetDetails(null, null, null);
+
+            var score = (details.TakenOn is null ? 0 : 1)
+                + (details.Location is null ? 0 : 2)
+                + (details.Description is null ? 0 : 1);
+
+            if (score > bestScore)
+            {
+                best = new DisplayPreviewResponse(id, details);
+                bestScore = score;
+            }
+
+            if (score >= 3) // has a date and a location: good enough
+            {
+                break;
+            }
+        }
+
+        return best;
+    }
+
+    // ---- Helpers --------------------------------------------------------------------------------
+
+    /// <summary>Null when the call may go ahead; otherwise the message to show.</summary>
+    private string? Authorize(string? pin)
+    {
+        if (!guard.IsLocked)
+        {
+            return null; // first-time setup: nothing to protect yet
+        }
+
+        return guard.Check(pin) switch
+        {
+            PinCheck.Ok => null,
+            PinCheck.TooManyAttempts => TooManyAttempts,
+            _ => "Setup is locked. Enter the setup PIN.",
+        };
+    }
+
+    /// <summary>Ping -> version -> key check, stopping at the first failure with a message a person can act on.</summary>
+    private async Task<SetupTestResponse> RunTestAsync(string serverUrl, string apiKey, CancellationToken ct)
+    {
+        // 1. Is it reachable, and is it Immich?
+        var ping = await TryAsync(() => probe.PingAsync(serverUrl, ct), ct);
+        if (ping.Error is not null)
+        {
+            return SetupTestResponse.Failed(ping.Error.StatusCode is null
+                ? $"Couldn't reach {serverUrl}. Check the address and that Immich is running.{LoopbackHint(serverUrl)}"
+                : $"{serverUrl} answered with HTTP {ping.Error.StatusCode}. Is this your Immich server's address (usually port 2283)?");
+        }
+
+        if (ping.Value?.Res != "pong")
+        {
+            return SetupTestResponse.Failed($"{serverUrl} answered, but not like an Immich server.");
+        }
+
+        // 2. Which version? (Doesn't need the key.)
+        var version = await TryAsync(() => probe.GetVersionAsync(serverUrl, ct), ct);
+        var versionText = version.Value?.ToString();
+
+        // 3. Is the key valid, and does it have what the frame needs?
+        var key = await TryAsync(() => probe.GetKeyInfoAsync(serverUrl, apiKey, ct), ct);
+        if (key.Error is not null)
+        {
+            return SetupTestResponse.Failed(key.Error.StatusCode == (int)HttpStatusCode.Unauthorized
+                ? "Immich rejected the API key. Check it was copied completely and hasn't been deleted."
+                : $"Couldn't check the API key ({key.Error.Message}).") with { Version = versionText };
+        }
+
+        List<string> granted = key.Value?.Permissions ?? [];
+        List<string> missing = granted.Contains("all")
+            ? []
+            : ImmichProbe.RequiredPermissions.Except(granted).ToList();
+
+        var connectedTo = versionText is null ? "Immich" : $"Immich v{versionText}";
+        if (missing.Count > 0)
+        {
+            return new SetupTestResponse(
+                false,
+                $"Connected to {connectedTo}, but the API key is missing: {string.Join(", ", missing)}. "
+                + "Edit the key's permissions in Immich (Account Settings → API Keys) and test again.",
+                versionText,
+                key.Value?.Name,
+                missing);
+        }
+
+        return new SetupTestResponse(
+            true,
+            $"Connected to {connectedTo} using the key \"{key.Value?.Name}\".",
+            versionText,
+            key.Value?.Name,
+            []);
+    }
+
+    private sealed record StepError(int? StatusCode, string Message);
+
+    private readonly record struct StepResult<T>(T? Value, StepError? Error);
+
+    /// <summary>Runs one probe call, turning network/HTTP/JSON failures into a <see cref="StepError"/>.</summary>
+    private static async Task<StepResult<T>> TryAsync<T>(Func<Task<T?>> call, CancellationToken ct)
+    {
+        try
+        {
+            return new StepResult<T>(await call(), null);
+        }
+        catch (HttpRequestException ex)
+        {
+            return new StepResult<T>(default, new StepError((int?)ex.StatusCode, ex.Message));
+        }
+        catch (TaskCanceledException) when (!ct.IsCancellationRequested)
+        {
+            return new StepResult<T>(default, new StepError(null, "timed out"));
+        }
+        catch (JsonException ex)
+        {
+            // Something answered with a non-JSON page (another web app on that port, a login portal...).
+            return new StepResult<T>(default, new StepError(200, ex.Message));
+        }
+    }
+
+    private static bool TryNormalize(
+        SetupConnectionRequest request,
+        out string serverUrl,
+        out string apiKey,
+        out SetupTestResponse? invalid)
+    {
+        serverUrl = ImmichOptions.NormalizeServerUrl(request.ServerUrl);
+        apiKey = (request.ApiKey ?? "").Trim();
+        invalid = null;
+
+        if (!ImmichOptions.IsValidServerUrl(serverUrl))
+        {
+            invalid = SetupTestResponse.Failed("Enter a full address starting with http:// or https://, e.g. http://192.168.1.50:2283");
+        }
+        else if (apiKey.Length == 0)
+        {
+            invalid = SetupTestResponse.Failed("Enter an API key.");
+        }
+
+        return invalid is null;
+    }
+
+    /// <summary>
+    /// The most common Docker mistake: "localhost" inside a container is the container itself, not the server.
+    /// </summary>
+    private static string LoopbackHint(string serverUrl) =>
+        Uri.TryCreate(serverUrl, UriKind.Absolute, out var uri) && uri.IsLoopback
+            ? " If Frameinator runs in Docker, \"localhost\" means the Frameinator container itself: use your Immich server's network address instead (e.g. http://192.168.1.50:2283)."
+            : "";
+
+    /// <summary>
+    /// Re-reads configuration immediately so the very next call (e.g. loading albums right after saving the
+    /// connection) sees the new values, instead of waiting for the file watcher.
+    /// </summary>
+    private void ReloadNow() => (configuration as IConfigurationRoot)?.Reload();
+}
