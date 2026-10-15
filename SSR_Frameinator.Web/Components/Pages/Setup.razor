@@ -519,10 +519,6 @@
                change). See README "Security" and "Behind a reverse proxy". *@
             <section class="card security">
                 <h2>Administration</h2>
-                <p class="intro">
-                    How this Frameinator is running and protected. These are server settings: change them in the
-                    <code>docker-compose.yml</code> or <code>.env</code> next to it, then run <code>docker compose up -d</code>.
-                </p>
 
                 @if (_connection.ViaProxy && !Access.Value.Enabled)
                 {
@@ -556,11 +552,11 @@
                     <dd>
                         @if (Access.Value.Enabled)
                         {
-                            <span class="good">On</span> <span class="muted">· the frame, its photos and this page need the key</span>
+                            <span class="good">On</span>
                         }
                         else
                         {
-                            <span class="warn">Off</span> <span class="muted">· anyone who can reach the frame can see its photos; fine on a home network</span>
+                            <span class="warn">Off</span>
                         }
                         <details class="how-to">
                             <summary>@(Access.Value.Enabled ? "How to change or turn it off" : "How to turn it on")</summary>
@@ -582,9 +578,10 @@
                                 <li>Put that line in the <code>.env</code> file next to <code>docker-compose.yml</code> (create it if needed).</li>
                                 <li>Run <code>docker compose up -d</code>.</li>
                                 <li>
-                                    Open the frame once with the key: <code>https://your-address/?key=…</code>. This page shows the
-                                    exact link (under step 3) once the key is on. On an iPad home-screen icon, remove the icon and add
-                                    it again from that link: the key has to be part of it.
+                                    Open the frame and type the key into the box it shows, or use the link with the key
+                                    (<code>https://your-address/?key=…</code>; this page shows the exact link under step 3 once the
+                                    key is on). On an iPad home-screen icon, remove the icon and add it again after entering the
+                                    key: the key has to be part of its address.
                                 </li>
                             </ol>
                             <p>To turn it off, remove the line from <code>.env</code> and run <code>docker compose up -d</code>.</p>
@@ -595,12 +592,11 @@
                     <dd>
                         @if (SetupOptions.Value.AllowRemote)
                         {
-                            <span class="warn">Anywhere</span> <span class="muted">· <code>Setup__AllowRemote</code> is on</span>
+                            <span class="warn">Anywhere</span>
                         }
                         else
                         {
                             <span class="good">Your local network only</span>
-                            <span class="muted">· from outside, /setup doesn't exist</span>
                         }
                         <details class="how-to">
                             <summary>@(SetupOptions.Value.AllowRemote ? "How to keep it local again" : "How to allow it from outside")</summary>
@@ -642,7 +638,7 @@
                         }
                         else
                         {
-                            <span>Generated</span> <span class="muted">· stored only as a one-way hash</span>
+                            <span>Generated</span>
                         }
                         <details class="how-to">
                             <summary>How to change it</summary>
@@ -674,8 +670,7 @@
                         }
                         else
                         {
-                            <span class="warn">HTTP, not encrypted</span>
-                            <span class="muted">· the PIN and API key cross your network as plain text; fine at home, use HTTPS through a proxy elsewhere</span>
+                            <span class="warn">HTTP</span>
                         }
                         <details class="how-to">
                             <summary>How to use HTTPS</summary>
@@ -689,32 +684,9 @@
                                 <li><strong>SSL</strong> tab: request a Let's Encrypt certificate, turn on <strong>Force SSL</strong>.</li>
                                 <li>Set a frame access key (above) before the address is reachable from the internet.</li>
                             </ol>
-                            <p>On your home network, plain HTTP to <code>http://server:8777</code> is fine.</p>
                         </details>
                     </dd>
 
-                    <dt>Saved secrets</dt>
-                    <dd>
-                        <span class="muted">
-                            The Immich API key and calendar links are encrypted in <code>settings.json</code>, but the keys to
-                            them are in the same data folder: they keep a copied settings file unreadable, not someone with
-                            access to the server's data. Keep the data volume and its backups private.
-                        </span>
-                        <details class="how-to">
-                            <summary>How to limit what the API key can see</summary>
-                            <p>Give the frame its own Immich user that only has the frame's albums:</p>
-                            <ol>
-                                <li>In Immich, as an admin: <strong>Administration → Users → Create user</strong> (e.g. "frame").</li>
-                                <li>Share the albums for the frame with that user (open the album → <strong>Share</strong> → add the user).</li>
-                                <li>
-                                    Sign in to Immich as the frame user: <strong>Account Settings → API Keys → New API Key</strong> with
-                                    <code>album.read</code>, <code>asset.read</code> and <code>asset.view</code>.
-                                </li>
-                                <li>Here, in step 1: <strong>Change connection</strong>, paste the new key, test and save.</li>
-                            </ol>
-                            <p>A leaked key then shows only those albums, and it can never change or delete anything.</p>
-                        </details>
-                    </dd>
                 </dl>
             </section>
         }

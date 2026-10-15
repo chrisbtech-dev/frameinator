@@ -95,7 +95,8 @@ To reach the frame from outside your network:
    FRAMEINATOR_ACCESS_KEY=<a long random value, e.g. from: openssl rand -hex 16>
    ```
 
-   Then open the frame once as `https://frame.example.com/?key=<your key>`. The key is remembered in a cookie,
+   Then open the frame and type the key into the box it shows (or open `https://frame.example.com/?key=<your key>`
+   directly). Ten wrong keys from one address block it from trying for ten minutes. The key is remembered in a cookie,
    but keep it in the tablet's bookmark or home-screen link: on iOS, a home-screen app has its own cookies. The
    setup page shows the full link after you unlock it. Health checks and static CSS/JS stay reachable without
    the key.
