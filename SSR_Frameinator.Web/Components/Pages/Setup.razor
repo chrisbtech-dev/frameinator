@@ -3,7 +3,9 @@
 @using System.Globalization
 @using SSR_Frameinator.Web.Access
 @using SSR_Frameinator.Core.Setup
+@using SSR_Frameinator.Core.Calendar
 @inject SetupService SetupService
+@inject IJSRuntime JS
 @inject IOptions<AccessOptions> Access
 @inject NavigationManager Nav
 
@@ -97,17 +99,40 @@
                     <DataAnnotationsValidator />
 
                     <div class="field">
-                        <label for="server-url">Server URL</label>
-                        <InputText id="server-url"
-                                   @bind-Value="_model.ServerUrl"
-                                   placeholder="http://192.168.1.50:2283"
-                                   autocomplete="off"
-                                   spellcheck="false" />
-                        <ValidationMessage For="() => _model.ServerUrl" />
+                        <div class="address-row">
+                            <div class="address-host">
+                                <label for="server-host">Server address</label>
+                                <InputText id="server-host"
+                                           @bind-Value="_model.Host"
+                                           placeholder="192.168.1.50"
+                                           autocomplete="off"
+                                           autocapitalize="off"
+                                           spellcheck="false" />
+                            </div>
+                            <div class="address-port">
+                                <label for="server-port">Port</label>
+                                <InputText id="server-port"
+                                           @bind-Value="_model.Port"
+                                           placeholder="none"
+                                           inputmode="numeric"
+                                           autocomplete="off" />
+                            </div>
+                        </div>
+                        <ValidationMessage For="() => _model.Host" />
+                        <ValidationMessage For="() => _model.Port" />
+                        <label class="option">
+                            <input type="checkbox" @bind="_model.UseHttp" />
+                            <span>Use HTTP instead of HTTPS <span class="muted">(Immich on your home network usually is plain HTTP)</span></span>
+                        </label>
                         <p class="hint">
-                            The address Frameinator's server uses to reach Immich, usually its network address and port 2283.
+                            The address Frameinator's server uses to reach Immich, usually its network address and port @SetupModel.DefaultPort.
+                            Clear the port for an address on the standard port (e.g. Immich behind a reverse proxy).
                             If Frameinator runs in Docker, don't use <code>localhost</code>: there it means the container itself.
                         </p>
+                        @if (_model.ServerUrl is { Length: > 0 } url)
+                        {
+                            <p class="hint">Connecting to <code>@url</code></p>
+                        }
                     </div>
 
                     <div class="field">
@@ -236,7 +261,8 @@
                                 <img class="frame-img" src="@PreviewSrc" alt="Preview of the frame" />
                             </div>
                             <FrameWidgets Display="previewSettings" Info="PreviewInfo" Scale="PreviewTextScale"
-                                          ClockTime="@PreviewClock.Time" ClockDate="@PreviewClock.Date" />
+                                          ClockTime="@PreviewClock.Time" ClockDate="@PreviewClock.Date"
+                                          Calendar="PreviewCalendar(previewSettings)" />
                         </div>
                         <div class="preview-caption">
                             <span class="muted">@(_previewIsSample ? "Sample photo (none of yours loaded yet)" : "One of your photos")</span>
@@ -306,10 +332,80 @@
                                 }
                             </select>
                         </div>
-                        <label class="option disabled">
-                            <input type="checkbox" disabled />
-                            <span>Calendar <span class="badge">Coming soon</span></span>
+                    </fieldset>
+
+                    <fieldset class="options">
+                        <legend>Calendar</legend>
+                        <label class="option">
+                            <input type="checkbox" @bind="_displayModel.ShowCalendar" @bind:after="DisplayEdited" />
+                            <span>
+                                Show upcoming events
+                                @if (_calendars.Count == 0)
+                                {
+                                    <span class="muted">(add a calendar in step 4; the preview shows samples until then)</span>
+                                }
+                            </span>
                         </label>
+                        <div class="size-pick">
+                            <label for="calendar-size">Text size</label>
+                            <input id="calendar-size" type="range" min="@DisplaySettings.MinTextSize" max="@DisplaySettings.MaxTextSize" step="10"
+                                   disabled="@(!_displayModel.ShowCalendar)"
+                                   @bind="_displayModel.CalendarTextSize" @bind:event="oninput" @bind:after="DisplayEdited" />
+                            <span class="size-value">@_displayModel.CalendarTextSize%</span>
+                        </div>
+                        <div class="corner-pick">
+                            <label for="calendar-corner">Position</label>
+                            <select id="calendar-corner" @bind="_displayModel.CalendarCorner" @bind:after="DisplayEdited" disabled="@(!_displayModel.ShowCalendar)">
+                                @foreach (var (corner, label) in DisplayModel.CornerOptions)
+                                {
+                                    <option value="@corner">@label</option>
+                                }
+                            </select>
+                        </div>
+                        <div class="corner-pick">
+                            <label for="calendar-days">Show</label>
+                            <select id="calendar-days" @bind="_displayModel.CalendarDays" @bind:after="DisplayEdited" disabled="@(!_displayModel.ShowCalendar)">
+                                @foreach (var (days, label) in DisplayModel.CalendarDayOptions)
+                                {
+                                    <option value="@days">@label</option>
+                                }
+                            </select>
+                        </div>
+                        <div class="interval calendar-max">
+                            <label for="calendar-max">At most</label>
+                            <input id="calendar-max" type="number" min="1" max="@DisplaySettings.MaxCalendarMaxEvents"
+                                   disabled="@(!_displayModel.ShowCalendar)"
+                                   @bind="_displayModel.CalendarMaxEvents" @bind:after="DisplayEdited" />
+                            <span class="muted">events</span>
+                        </div>
+                        <div class="sub-options@(_displayModel.ShowCalendar ? "" : " disabled")">
+                            <span class="sub-legend">For each event, show</span>
+                            <label class="option">
+                                <input type="checkbox" disabled="@(!_displayModel.ShowCalendar)" @bind="_displayModel.CalendarShowTime" @bind:after="DisplayEdited" />
+                                <span>Start time</span>
+                            </label>
+                            <label class="option">
+                                <input type="checkbox" disabled="@(!_displayModel.ShowCalendar || !_displayModel.CalendarShowTime)"
+                                       @bind="_displayModel.CalendarShowEndTime" @bind:after="DisplayEdited" />
+                                <span>End time</span>
+                            </label>
+                            <label class="option">
+                                <input type="checkbox" disabled="@(!_displayModel.ShowCalendar)" @bind="_displayModel.CalendarShowLocation" @bind:after="DisplayEdited" />
+                                <span>Location</span>
+                            </label>
+                            <label class="option">
+                                <input type="checkbox" disabled="@(!_displayModel.ShowCalendar)" @bind="_displayModel.CalendarShowName" @bind:after="DisplayEdited" />
+                                <span>Calendar name</span>
+                            </label>
+                            <label class="option">
+                                <input type="checkbox" disabled="@(!_displayModel.ShowCalendar)" @bind="_displayModel.CalendarShowColor" @bind:after="DisplayEdited" />
+                                <span>Calendar colour</span>
+                            </label>
+                            <label class="option">
+                                <input type="checkbox" disabled="@(!_displayModel.ShowCalendar)" @bind="_displayModel.CalendarShowAllDay" @bind:after="DisplayEdited" />
+                                <span>All-day events <span class="muted">(birthdays, holidays…)</span></span>
+                            </label>
+                        </div>
                     </fieldset>
 
                     <fieldset class="options">
@@ -358,12 +454,129 @@
                     </p>
                 }
             </section>
+
+            <section class="card">
+                <h2><span class="step">4</span> Calendars <span class="muted">(optional)</span></h2>
+
+                @if (_calendarsError is not null)
+                {
+                    <p class="result error" role="alert">@_calendarsError</p>
+                    <button type="button" class="secondary" @onclick="LoadCalendarsAsync">Try again</button>
+                }
+                else
+                {
+                    <p class="intro">
+                        Add calendars by their private iCal (ICS) link to show upcoming events on the frame (switch it on and
+                        style it under <strong>Calendar</strong> in step 3). Links are stored encrypted on this server and never
+                        sent to the frame.
+                    </p>
+
+                    @if (_calendars.Count > 0)
+                    {
+                        <ul class="calendars">
+                            @foreach (var feed in _calendars)
+                            {
+                                <li class="calendar-row">
+                                    <div class="calendar-head">
+                                        <input class="calendar-name" value="@feed.Name" maxlength="60" aria-label="Calendar name"
+                                               disabled="@IsBusy"
+                                               @onchange="e => UpdateCalendarAsync(feed, e.Value as string, feed.Color)" />
+                                        @if (_confirmRemoveId == feed.Id)
+                                        {
+                                            <button type="button" class="danger" disabled="@IsBusy" @onclick="() => RemoveCalendarAsync(feed)">Remove</button>
+                                            <button type="button" class="secondary" @onclick="() => _confirmRemoveId = null">Keep</button>
+                                        }
+                                        else
+                                        {
+                                            <button type="button" class="link" disabled="@IsBusy" @onclick="() => _confirmRemoveId = feed.Id">Remove…</button>
+                                        }
+                                    </div>
+                                    <div class="swatches" role="radiogroup" aria-label="Colour">
+                                        @foreach (var color in CalendarFeeds.Palette)
+                                        {
+                                            <button type="button" class="swatch@(color == feed.Color ? " selected" : "")" style="background-color: @color"
+                                                    role="radio" aria-checked="@(color == feed.Color ? "true" : "false")" aria-label="@color"
+                                                    disabled="@IsBusy" @onclick="() => UpdateCalendarAsync(feed, feed.Name, color)"></button>
+                                        }
+                                    </div>
+                                    <p class="hint">
+                                        From <code>@feed.Source</code>@if (feed.Status is not null)
+                                        {
+                                            <text> · </text><span class="@(feed.Ok ? "" : "status-error")">@feed.Status</span>
+                                        }
+                                    </p>
+                                </li>
+                            }
+                        </ul>
+                    }
+
+                    <div class="add-calendar">
+                        <h3>Add a calendar</h3>
+                        <div class="field">
+                            <label for="calendar-url">iCal link</label>
+                            <input id="calendar-url" type="url" placeholder="https://calendar.google.com/calendar/ical/…/basic.ics"
+                                   autocomplete="off" spellcheck="false" autocapitalize="off"
+                                   @bind="_newCalendarUrl" @bind:event="oninput" @bind:after="() => _calendarResult = null" />
+                        </div>
+                        <div class="field">
+                            <label for="calendar-new-name">Name</label>
+                            <input id="calendar-new-name" maxlength="60" placeholder="e.g. Family" @bind="_newCalendarName" />
+                        </div>
+                        <div class="swatches" role="radiogroup" aria-label="Colour">
+                            @foreach (var color in CalendarFeeds.Palette)
+                            {
+                                <button type="button" class="swatch@(color == _newCalendarColor ? " selected" : "")" style="background-color: @color"
+                                        role="radio" aria-checked="@(color == _newCalendarColor ? "true" : "false")" aria-label="@color"
+                                        @onclick="() => _newCalendarColor = color"></button>
+                            }
+                        </div>
+                        <div class="actions">
+                            <button type="button" class="secondary" disabled="@(IsBusy || string.IsNullOrWhiteSpace(_newCalendarUrl))" @onclick="TestCalendarAsync">
+                                @(_busyAction == BusyAction.TestingCalendar ? "Testing…" : "Test")
+                            </button>
+                            <button type="button" class="primary" disabled="@(IsBusy || string.IsNullOrWhiteSpace(_newCalendarUrl))" @onclick="AddCalendarAsync">
+                                @(_busyAction == BusyAction.AddingCalendar ? "Adding…" : "Add calendar")
+                            </button>
+                        </div>
+                        @if (_calendarResult is not null)
+                        {
+                            <p class="result @(_calendarResult.Ok ? "ok" : "error")" role="status">@_calendarResult.Message</p>
+                        }
+
+                        <details class="calendar-help">
+                            <summary>Where do I find the link?</summary>
+                            <ul>
+                                <li>
+                                    <strong>Google Calendar</strong> (on a computer): Settings → click the calendar under
+                                    "Settings for my calendars" → <em>Integrate calendar</em> → copy
+                                    <em>Secret address in iCal format</em>. Each calendar has its own link.
+                                </li>
+                                <li>
+                                    <strong>iCloud</strong>: in Calendar, share the calendar and turn on <em>Public Calendar</em>,
+                                    then copy the link (<code>webcal://</code> is fine).
+                                </li>
+                                <li>
+                                    <strong>Outlook.com / Microsoft 365</strong>: Settings → Calendar → Shared calendars →
+                                    <em>Publish a calendar</em> → copy the ICS link.
+                                </li>
+                                <li>
+                                    <strong>Others</strong> (Proton, Fastmail, Nextcloud, holiday calendars): any iCal/ICS link.
+                                </li>
+                            </ul>
+                            <p class="hint">Anyone with a secret link can read that calendar, so treat it like a password.</p>
+                        </details>
+                    </div>
+                }
+            </section>
         }
     }
 </main>
 
 @code {
-    private enum BusyAction { None, Unlocking, Testing, SavingConnection, SavingAlbums, SavingDisplay }
+    private enum BusyAction
+    {
+        None, Unlocking, Testing, SavingConnection, SavingAlbums, SavingDisplay, TestingCalendar, AddingCalendar, SavingCalendar,
+    }
 
     // Setup PIN: once set up, SetupService needs it for anything that changes settings or reads Immich data.
     private bool _unlocked;
@@ -405,6 +618,21 @@
     private bool _previewIsSample = true;
     private bool _previewLoading;
     private string _previewVariant = "in-left";
+
+    // Step 4: calendars (links never come back to the page, only their names, colours and hosts).
+    private IReadOnlyList<CalendarFeedSummary> _calendars = [];
+    private string? _calendarsError;
+    private string _newCalendarUrl = "";
+    private string _newCalendarName = "";
+    private string _newCalendarColor = CalendarFeeds.Palette[0];
+    private CalendarTestResponse? _calendarResult;
+    private string? _confirmRemoveId;
+
+    // The preview's calendar: real upcoming events when there are any, otherwise samples. Laid out in this
+    // browser's time zone (asked for once the page is interactive), as the frame does in the tablet's.
+    private IReadOnlyList<CalendarOccurrence> _calendarEvents = [];
+    private IReadOnlyDictionary<string, CalendarFeed> _calendarFeeds = new Dictionary<string, CalendarFeed>();
+    private TimeZoneInfo _browserTimeZone = TimeZoneInfo.Local;
 
     // The same zoom/pan variants frame.js picks from (.kb-* in app.css).
     private static readonly string[] MotionVariants =
@@ -467,7 +695,29 @@
 
         if (_status is { Configured: true })
         {
-            await Task.WhenAll(LoadAlbumsAsync(), LoadDisplayAsync(), LoadPreviewAsync());
+            await Task.WhenAll(LoadAlbumsAsync(), LoadDisplayAsync(), LoadPreviewAsync(), LoadCalendarsAsync());
+        }
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender || !RendererInfo.IsInteractive)
+        {
+            return;
+        }
+
+        try
+        {
+            var name = await JS.InvokeAsync<string?>("eval", "Intl.DateTimeFormat().resolvedOptions().timeZone");
+            if (!string.IsNullOrWhiteSpace(name) && TimeZoneInfo.TryFindSystemTimeZoneById(name, out var zone))
+            {
+                _browserTimeZone = zone;
+                StateHasChanged();
+            }
+        }
+        catch (JSException)
+        {
+            // Keep the server's time zone for the preview.
         }
     }
 
@@ -552,12 +802,114 @@
         }
     }
 
+    private CalendarAgenda? PreviewCalendar(DisplaySettings settings)
+    {
+        if (!settings.ShowCalendar)
+        {
+            return null;
+        }
+
+        var now = DateTimeOffset.UtcNow;
+        var real = CalendarAgendaBuilder.Build(_calendarEvents, _calendarFeeds, settings, _browserTimeZone, CultureInfo.CurrentCulture, now);
+        return real.Days.Count > 0 || _calendars.Count > 0 && _calendarEvents.Count > 0
+            ? real
+            : CalendarAgendaBuilder.Build(SamplePreview.CalendarEvents(now, _browserTimeZone), SamplePreview.Calendars,
+                settings, _browserTimeZone, CultureInfo.CurrentCulture, now);
+    }
+
+    // ---- Step 4: calendars ----------------------------------------------------------------------
+
+    private async Task LoadCalendarsAsync()
+    {
+        var (feeds, error) = SetupService.GetCalendars(_pin);
+        _calendarsError = error;
+        _calendars = feeds ?? [];
+        await LoadCalendarEventsAsync();
+    }
+
+    private async Task LoadCalendarEventsAsync()
+    {
+        (_calendarEvents, _calendarFeeds) = await SetupService.GetCalendarEventsAsync(_pin);
+
+        // The first load downloads the calendars, so their statuses are known now.
+        var (feeds, _) = SetupService.GetCalendars(_pin);
+        _calendars = feeds ?? _calendars;
+    }
+
+    private async Task TestCalendarAsync()
+    {
+        _busyAction = BusyAction.TestingCalendar;
+        _calendarResult = null;
+        try
+        {
+            _calendarResult = await SetupService.TestCalendarAsync(_pin, _newCalendarUrl);
+        }
+        finally
+        {
+            _busyAction = BusyAction.None;
+        }
+    }
+
+    private async Task AddCalendarAsync()
+    {
+        _busyAction = BusyAction.AddingCalendar;
+        _calendarResult = null;
+        try
+        {
+            _calendarResult = await SetupService.AddCalendarAsync(_pin, _newCalendarName, _newCalendarUrl, _newCalendarColor);
+            if (_calendarResult.Ok)
+            {
+                _newCalendarUrl = "";
+                _newCalendarName = "";
+                _newCalendarColor = CalendarFeeds.Palette[(_calendars.Count + 1) % CalendarFeeds.Palette.Count];
+                await LoadCalendarsAsync();
+            }
+        }
+        finally
+        {
+            _busyAction = BusyAction.None;
+        }
+    }
+
+    private async Task UpdateCalendarAsync(CalendarFeedSummary feed, string? name, string color)
+    {
+        _busyAction = BusyAction.SavingCalendar;
+        try
+        {
+            var error = await SetupService.UpdateCalendarAsync(_pin, feed.Id, name, color);
+            _calendarResult = error is null ? null : new CalendarTestResponse(false, error);
+            await LoadCalendarsAsync();
+        }
+        finally
+        {
+            _busyAction = BusyAction.None;
+        }
+    }
+
+    private async Task RemoveCalendarAsync(CalendarFeedSummary feed)
+    {
+        _busyAction = BusyAction.SavingCalendar;
+        try
+        {
+            var error = await SetupService.RemoveCalendarAsync(_pin, feed.Id);
+            _calendarResult = error is null
+                ? new CalendarTestResponse(true, $"Removed \"{feed.Name}\".")
+                : new CalendarTestResponse(false, error);
+            _confirmRemoveId = null;
+            await LoadCalendarsAsync();
+        }
+        finally
+        {
+            _busyAction = BusyAction.None;
+        }
+    }
+
     // ---- Step 1: connection ---------------------------------------------------------------------
 
     private void StartEditingConnection()
     {
         ResetForm();
-        _model.ServerUrl = _status?.ServerUrl ?? "";
+        _model.SetFromUrl(_status?.ServerUrl);
         _editingConnection = true;
     }
 
@@ -620,7 +972,7 @@
         }
     }
 
-    private (string Url, string Key) CurrentValues() => (_model.ServerUrl.Trim(), _model.ApiKey.Trim());
+    private (string Url, string Key) CurrentValues() => (_model.ServerUrl, _model.ApiKey.Trim());
 
     private void ResetForm()
     {

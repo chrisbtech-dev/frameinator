@@ -20,6 +20,17 @@ public sealed class DisplayOptions
     public int InfoTextSize { get; set; } = DisplaySettings.DefaultTextSize;
     public int ClockTimeSize { get; set; } = DisplaySettings.DefaultTextSize;
     public int ClockDateSize { get; set; } = DisplaySettings.DefaultTextSize;
+    public bool ShowCalendar { get; set; } = DisplaySettings.Default.ShowCalendar;
+    public FrameCorner CalendarCorner { get; set; } = DisplaySettings.Default.CalendarCorner;
+    public int CalendarDays { get; set; } = DisplaySettings.DefaultCalendarDays;
+    public int CalendarMaxEvents { get; set; } = DisplaySettings.DefaultCalendarMaxEvents;
+    public int CalendarTextSize { get; set; } = DisplaySettings.DefaultTextSize;
+    public bool CalendarShowTime { get; set; } = DisplaySettings.Default.CalendarShowTime;
+    public bool CalendarShowEndTime { get; set; } = DisplaySettings.Default.CalendarShowEndTime;
+    public bool CalendarShowLocation { get; set; } = DisplaySettings.Default.CalendarShowLocation;
+    public bool CalendarShowName { get; set; } = DisplaySettings.Default.CalendarShowName;
+    public bool CalendarShowColor { get; set; } = DisplaySettings.Default.CalendarShowColor;
+    public bool CalendarShowAllDay { get; set; } = DisplaySettings.Default.CalendarShowAllDay;
 
     public DisplaySettings ToSettings() => new DisplaySettings(
         ShowDate,
@@ -33,5 +44,16 @@ public sealed class DisplayOptions
         Enum.IsDefined(ClockCorner) ? ClockCorner : DisplaySettings.Default.ClockCorner,
         InfoTextSize,
         ClockTimeSize,
-        ClockDateSize).Normalized();
+        ClockDateSize,
+        ShowCalendar,
+        Enum.IsDefined(CalendarCorner) ? CalendarCorner : DisplaySettings.Default.CalendarCorner,
+        CalendarDays,
+        CalendarMaxEvents,
+        CalendarTextSize,
+        CalendarShowTime,
+        CalendarShowEndTime,
+        CalendarShowLocation,
+        CalendarShowName,
+        CalendarShowColor,
+        CalendarShowAllDay).Normalized();
 }

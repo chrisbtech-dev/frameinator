@@ -1,5 +1,5 @@
 /*
- * Frame rotation, overlay (photo info + clock), zoom/pan, blurred background and controls.
+ * Frame rotation, overlay (photo info, clock, calendar), zoom/pan, blurred background and controls.
  *
  * Must run on Safari 12 (iPad Air 1, iOS 12.5.7), so this is written as ES5 on purpose:
  * no let/const, arrow functions, ?., ??, fetch, classes or template literals.
@@ -23,6 +23,7 @@
     var bgs = [slides[0].querySelector('.frame-bg'), slides[1].querySelector('.frame-bg')];
     var infoBox = document.getElementById('frame-info');
     var clockBox = document.getElementById('frame-clock');
+    var calendarBox = document.getElementById('frame-calendar');
     var toast = document.getElementById('frame-toast');
 
     var fadeMs = 1500;          // matches the .frame-slide opacity transition in app.css
@@ -30,6 +31,7 @@
     var maxHistory = 50;        // how far "previous" can go back
     var maxFailures = 5;        // after this many failures in a row, reload the page
     var idleMs = 3000;          // hide the hover buttons and cursor after this long without mouse movement
+    var calendarMs = 60000;     // re-lay out the calendar (finished events drop off; the server caches the feeds)
     // .kb-* keyframes in app.css: zoom in or out, panning in one direction.
     var motionVariants = ['in-left', 'in-right', 'in-up', 'in-down', 'out-left', 'out-right', 'out-up', 'out-down'];
     var infoFields = ['date', 'location', 'description'];
@@ -94,6 +96,68 @@
             now.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
         clockBox.querySelector('.frame-clock-date').textContent =
             now.toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' });
+    }
+
+    // ---- Overlay: calendar --------------------------------------------------------------------
+
+    // The server lays the agenda out (it knows the calendars); it just needs the tablet's time zone.
+    function calendarUrl() {
+        var tz = '';
+        try { tz = Intl.DateTimeFormat().resolvedOptions().timeZone || ''; } catch (e) { tz = ''; }
+        return 'frame/calendar?tz=' + encodeURIComponent(tz) + '&off=' + new Date().getTimezoneOffset();
+    }
+
+    function el(tag, className, text) {
+        var node = document.createElement(tag);
+        node.className = className;
+        if (text) { node.textContent = text; } // textContent, never innerHTML: event titles are user text
+        return node;
+    }
+
+    // Same markup as FrameWidgets.razor renders for the setup preview.
+    function renderCalendar(agenda) {
+        while (calendarBox.firstChild) { calendarBox.removeChild(calendarBox.firstChild); }
+        var days = agenda && agenda.days ? agenda.days : [];
+        for (var d = 0; d < days.length; d++) {
+            var day = el('div', 'cal-day');
+            day.appendChild(el('div', 'cal-day-label', days[d].label));
+            for (var i = 0; i < days[d].items.length; i++) {
+                var item = days[d].items[i];
+                var row = el('div', 'cal-item');
+                var line = el('div', 'cal-line');
+                if (item.color) {
+                    var dot = el('span', 'cal-dot');
+                    dot.style.backgroundColor = item.color;
+                    line.appendChild(dot);
+                }
+                if (item.time) { line.appendChild(el('span', 'cal-time', item.time)); }
+                line.appendChild(el('span', 'cal-title', item.title));
+                row.appendChild(line);
+                var meta = [];
+                if (item.location) { meta.push(item.location); }
+                if (item.calendar) { meta.push(item.calendar); }
+                if (meta.length) { row.appendChild(el('div', 'cal-meta', meta.join(' · '))); }
+                day.appendChild(row);
+            }
+            calendarBox.appendChild(day);
+        }
+        if (days.length) { calendarBox.classList.remove('empty'); } else { calendarBox.classList.add('empty'); }
+    }
+
+    function updateCalendar() {
+        if (!calendarBox) { return; }
+        var xhr = new XMLHttpRequest();
+        xhr.open('GET', calendarUrl(), true);
+        xhr.timeout = 30000;
+        xhr.onreadystatechange = function () {
+            if (xhr.readyState !== 4) { return; }
+            if (xhr.status === 204) { renderCalendar(null); return; }
+            if (xhr.status !== 200) { return; } // keep showing what we had
+            var agenda = null;
+            try { agenda = JSON.parse(xhr.responseText); } catch (e) { return; }
+            renderCalendar(agenda);
+        };
+        xhr.send();
     }
 
     // ---- Zoom/pan (Ken Burns) -----------------------------------------------------------------
@@ -295,6 +359,10 @@
 
     updateClock();
     setInterval(updateClock, 5000);
+    if (calendarBox) {
+        updateCalendar();
+        setInterval(updateCalendar, calendarMs);
+    }
 
     var firstSrc = imgs[0].getAttribute('src');
     if (firstSrc) {

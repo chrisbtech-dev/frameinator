@@ -7,6 +7,7 @@ sees your Immich address or API key.
 - Photos from the Immich albums you pick (or your whole library), shuffled, every photo once before repeats
 - Slow zoom and pan, crossfades, and a blurred background behind photos that don't fill the screen
 - Optional date taken, location, description and a clock, each placed in the corner you choose
+- Optional upcoming events from your calendars (Google, iCloud, Outlook or any iCal link), styled your way
 - Tap the left, middle or right of the screen for previous, pause and next
 - Set up from any phone or computer, with a live preview
 
@@ -30,7 +31,8 @@ Then:
 
 1. On a phone or computer, open `http://<your-server>:8777/setup`.
 2. Enter your Immich address and an API key, test, and save.
-   - Use the address your server reaches Immich on, e.g. `http://192.168.1.50:2283`. **Not `localhost`**:
+   - Use the address your server reaches Immich on, e.g. `192.168.1.50` with port `2283` (Immich's default).
+     HTTPS is assumed; tick **Use HTTP** for a plain-HTTP Immich on your home network. **Not `localhost`**:
      inside a container, `localhost` is the container itself.
    - Create the key in Immich under **Account Settings → API Keys** with `album.read`, `asset.read` and
      `asset.view`.
@@ -94,7 +96,18 @@ delete it to start over.
 A bind mount instead of the named volume needs to be writable by the container's non-root user:
 `sudo chown -R 1654 ./data`.
 
+### Calendars
+
+Step 4 of the setup page takes calendar links in iCal (ICS) format; the page explains where to find them for
+Google Calendar (the calendar's **Secret address in iCal format**), iCloud (a public calendar's `webcal://` link) and
+Outlook (a published calendar's ICS link). Step 3 switches the calendar on and sets its corner, size, how many days
+and events to show, and which details each event shows. The links are stored encrypted with the other settings and
+never reach the tablet; Frameinator's server needs internet access to download them (every 15 minutes).
+
 ### Tablet tips
+
+- **Full screen on an iPad:** open the frame in Safari, tap Share → **Add to Home Screen**, and start it from that
+  icon. If you added it before Frameinator v0.3.0, remove the icon and add it again.
 
 - Immich's preview images must be **JPEG** (Administration → Settings → Image Settings → Preview).
   Old Safari can't show WebP.

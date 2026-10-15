@@ -243,6 +243,62 @@ h1:focus {
     font-style: italic;
 }
 
+/* Calendar: days with their events (FrameWidgets.razor; frame.js builds the same markup). Sized in em from
+   the inline font-size, so the size slider scales it all. Hidden until there's something to show. */
+
+.frame-calendar {
+    font-size: 1rem;
+    opacity: 1;
+    -webkit-transition: opacity 0.4s;
+    transition: opacity 0.4s;
+}
+
+    .frame-calendar.empty {
+        display: none;
+    }
+
+.cal-day + .cal-day {
+    margin-top: 0.8em;
+}
+
+.cal-day-label {
+    margin-bottom: 0.25em;
+    font-size: 0.8em;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    opacity: 0.85;
+}
+
+.cal-item + .cal-item {
+    margin-top: 0.3em;
+}
+
+.cal-line {
+    font-size: 1.1em;
+    line-height: 1.3;
+}
+
+.cal-dot {
+    display: inline-block;
+    width: 0.55em;
+    height: 0.55em;
+    margin-right: 0.45em;
+    border-radius: 50%;
+    vertical-align: 0.08em;
+    box-shadow: 0 0 2px rgba(0, 0, 0, 0.6);
+}
+
+.cal-time {
+    margin-right: 0.5em;
+    font-weight: 600;
+}
+
+.cal-meta {
+    font-size: 0.85em;
+    opacity: 0.85;
+}
+
 /* Hover buttons: three invisible thirds (previous / pause / next) over the photo. A button appears while
    the mouse is over its third, only on devices that can really hover: on iOS, :hover "sticks" after a tap,
    which would leave a button stuck on screen, so tablets just get the tap toast instead.

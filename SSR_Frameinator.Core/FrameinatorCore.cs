@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.Extensions.Options;
 using SSR_Frameinator.Core.Assets;
+using SSR_Frameinator.Core.Calendar;
 using SSR_Frameinator.Core.Display;
 using SSR_Frameinator.Core.Immich;
 using SSR_Frameinator.Core.Services;
@@ -93,6 +94,34 @@ public static class FrameinatorCore
             () => sp.GetRequiredService<IAssetSource>(),
             sp.GetRequiredService<IOptionsMonitor<ImmichOptions>>(),
             sp.GetRequiredService<ILogger<PhotoPoolService>>()));
+
+        // ---- Calendar ------------------------------------------------------------------------------
+        // Calendars added on the setup page (links stored encrypted). Links that can't be decrypted are dropped.
+        builder.Services.AddOptions<CalendarOptions>()
+            .BindConfiguration("Calendar")
+            .PostConfigure<SettingsStore>((options, store) =>
+            {
+                options.Feeds = (options.Feeds ?? [])
+                    .Select(feed =>
+                    {
+                        feed.Url = store.UnprotectCalendarUrl(feed.UrlProtected) ?? "";
+                        return feed;
+                    })
+                    .Where(feed => feed.Id.Length > 0 && feed.Url.Length > 0)
+                    .ToList();
+            });
+
+        // Calendar downloads: no retries (a refresh just tries again later) and a short timeout. Calendars are
+        // public internet hosts, unlike Immich, so this is its own client.
+#pragma warning disable EXTEXP0001
+        builder.Services.AddHttpClient(CalendarService.HttpClientName, client =>
+            {
+                client.Timeout = TimeSpan.FromSeconds(20);
+                client.DefaultRequestHeaders.UserAgent.ParseAdd("Frameinator/1.0");
+            })
+            .RemoveAllResilienceHandlers();
+#pragma warning restore EXTEXP0001
+        builder.Services.AddSingleton<CalendarService>();
 
         // ---- What the pages use -------------------------------------------------------------------
         builder.Services.AddScoped<SetupService>();

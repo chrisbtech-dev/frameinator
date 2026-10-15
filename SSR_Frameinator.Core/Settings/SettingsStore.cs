@@ -3,6 +3,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.DataProtection;
 using SSR_Frameinator.Contracts.Frame;
+using SSR_Frameinator.Core.Calendar;
 
 namespace SSR_Frameinator.Core.Settings;
 
@@ -17,6 +18,7 @@ public sealed class SettingsStore(string path, IDataProtectionProvider dataProte
 
     private readonly IDataProtector _protector = dataProtection.CreateProtector("SSR_Frameinator.Immich.ApiKey.v1");
     private readonly IDataProtector _pinProtector = dataProtection.CreateProtector("SSR_Frameinator.Setup.Pin.v1");
+    private readonly IDataProtector _calendarProtector = dataProtection.CreateProtector("SSR_Frameinator.Calendar.Url.v1");
     private readonly SemaphoreSlim _lock = new(1, 1);
 
     public string Path => path;
@@ -60,8 +62,35 @@ public sealed class SettingsStore(string path, IDataProtectionProvider dataProte
             section["InfoTextSize"] = settings.InfoTextSize;
             section["ClockTimeSize"] = settings.ClockTimeSize;
             section["ClockDateSize"] = settings.ClockDateSize;
+            section["ShowCalendar"] = settings.ShowCalendar;
+            section["CalendarCorner"] = settings.CalendarCorner.ToString();
+            section["CalendarDays"] = settings.CalendarDays;
+            section["CalendarMaxEvents"] = settings.CalendarMaxEvents;
+            section["CalendarTextSize"] = settings.CalendarTextSize;
+            section["CalendarShowTime"] = settings.CalendarShowTime;
+            section["CalendarShowEndTime"] = settings.CalendarShowEndTime;
+            section["CalendarShowLocation"] = settings.CalendarShowLocation;
+            section["CalendarShowName"] = settings.CalendarShowName;
+            section["CalendarShowColor"] = settings.CalendarShowColor;
+            section["CalendarShowAllDay"] = settings.CalendarShowAllDay;
         }, cancellationToken);
     }
+
+    /// <summary>Replaces the list of calendars. Each link is a secret (it gives read access), so it's stored encrypted.</summary>
+    public Task SaveCalendarFeedsAsync(IReadOnlyList<CalendarFeed> feeds, CancellationToken cancellationToken = default) =>
+        UpdateSectionAsync("Calendar", section =>
+        {
+            section["Feeds"] = new JsonArray(feeds.Select(feed => (JsonNode)new JsonObject
+            {
+                ["Id"] = feed.Id,
+                ["Name"] = feed.Name,
+                ["Color"] = feed.Color,
+                ["UrlProtected"] = _calendarProtector.Protect(feed.Url),
+            }).ToArray());
+        }, cancellationToken);
+
+    /// <summary>Decrypts a saved calendar link; null if it can't be decrypted.</summary>
+    public string? UnprotectCalendarUrl(string? protectedValue) => TryUnprotect(_calendarProtector, protectedValue);
 
     /// <summary>Saves the generated setup PIN (encrypted). A PIN set via configuration is never written here.</summary>
     public Task SaveSetupPinAsync(string pin, CancellationToken cancellationToken = default) =>

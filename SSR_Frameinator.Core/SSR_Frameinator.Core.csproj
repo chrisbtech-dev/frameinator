@@ -13,6 +13,11 @@
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- Calendar (ICS) parsing: repeating events, exceptions and time zones (Google's IANA and Outlook's Windows names). -->
+    <PackageReference Include="Ical.Net" Version="5.2.3" />
+  </ItemGroup>
+
   <!-- The same implicit usings the Web SDK adds, so code moved from the old API project compiles unchanged. -->
   <ItemGroup>
     <Using Include="Microsoft.AspNetCore.Builder" />

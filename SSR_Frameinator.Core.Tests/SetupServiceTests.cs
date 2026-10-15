@@ -4,6 +4,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using SSR_Frameinator.Contracts.Frame;
 using SSR_Frameinator.Contracts.Setup;
+using SSR_Frameinator.Core.Calendar;
 using SSR_Frameinator.Core.Display;
 using SSR_Frameinator.Core.Immich;
 using SSR_Frameinator.Core.Services;
@@ -73,9 +74,15 @@ public sealed class SetupServiceTests : IDisposable
         AssertRefused((await service.TestConnectionAsync(pin, new SetupConnectionRequest("http://x:2283", "k"))).Message);
         AssertRefused((await service.SaveConnectionAsync(pin, new SetupConnectionRequest("http://x:2283", "k"))).Message);
         Assert.Null(await service.GetPreviewAsync(pin));
+        AssertRefused(service.GetCalendars(pin).Error);
+        AssertRefused((await service.TestCalendarAsync(pin, "https://calendar.example/a.ics")).Message);
+        AssertRefused((await service.AddCalendarAsync(pin, "Family", "https://calendar.example/a.ics", null)).Message);
+        AssertRefused(await service.UpdateCalendarAsync(pin, "id", "x", null));
+        AssertRefused(await service.RemoveCalendarAsync(pin, "id"));
+        Assert.Empty((await service.GetCalendarEventsAsync(pin)).Occurrences);
 
         Assert.False(File.Exists(_settingsPath));  // nothing was written
-        Assert.Equal(0, _http.Calls);             // and Immich was never contacted
+        Assert.Equal(0, _http.Calls);             // and neither Immich nor a calendar was contacted
     }
 
     [Fact]
@@ -129,6 +136,11 @@ public sealed class SetupServiceTests : IDisposable
             new ImmichProbe(new HttpClient(_http)),
             new PhotoFetchService(new HttpClient(_http) { BaseAddress = new Uri("http://immich.local/") }),
             new PhotoPoolService(() => new FakeAssetSource(), _immich, NullLogger<PhotoPoolService>.Instance, _time),
+            new CalendarService(
+                new StubHttpClientFactory(_http),
+                new TestOptionsMonitor<CalendarOptions>(new CalendarOptions()),
+                _time,
+                NullLogger<CalendarService>.Instance),
             configuration);
     }
 

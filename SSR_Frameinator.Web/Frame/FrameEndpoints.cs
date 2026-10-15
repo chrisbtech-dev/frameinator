@@ -26,6 +26,16 @@ public static class FrameEndpoints
                 : Results.Json(FrameSlide.From(next, FrameCulture.FromRequest(context.Request)));
         });
 
+        // The calendar overlay, laid out in the tablet's time zone (tz = IANA name from the browser, off = its
+        // getTimezoneOffset() as a fallback) and language. 204 when the calendar is switched off.
+        group.MapGet("/calendar", async (string? tz, int? off, FrameService frame, HttpContext context, CancellationToken ct) =>
+        {
+            context.Response.Headers.CacheControl = "no-store";
+
+            var agenda = await frame.GetCalendarAsync(FrameTimeZone.Resolve(tz, off), FrameCulture.FromRequest(context.Request), ct);
+            return agenda is null ? Results.NoContent() : Results.Json(agenda);
+        });
+
         group.MapGet("/image/{id}", async (string id, FrameService frame, HttpContext context, CancellationToken ct) =>
         {
             var upstream = await frame.OpenImageAsync(id, ct);

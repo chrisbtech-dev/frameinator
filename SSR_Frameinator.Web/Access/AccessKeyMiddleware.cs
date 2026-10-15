@@ -31,11 +31,11 @@ public sealed class AccessKeyMiddleware(RequestDelegate next, IOptionsMonitor<Ac
     public const string QueryName = "key";
     public const string CookieName = "frameinator_key";
 
-    // Files with these extensions carry no photos or settings (fingerprinted CSS/JS, the sample preview, fonts),
-    // so they stay reachable. Photos come from /frame/image/{id}, which has no extension.
+    // Files with these extensions carry no photos or settings (fingerprinted CSS/JS, the sample preview, fonts,
+    // the home-screen icon), so they stay reachable. Photos come from /frame/image/{id}, which has no extension.
     private static readonly HashSet<string> PublicExtensions = new(StringComparer.OrdinalIgnoreCase)
     {
-        ".css", ".js", ".map", ".svg", ".ico", ".woff", ".woff2", ".br", ".gz",
+        ".css", ".js", ".map", ".svg", ".ico", ".png", ".woff", ".woff2", ".br", ".gz",
     };
 
     public async Task InvokeAsync(HttpContext context)

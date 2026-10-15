@@ -41,6 +41,30 @@ public sealed record FrameInfo(string? Date, string? Location, string? Descripti
         Regex.Replace(culture.DateTimeFormat.LongDatePattern, @"dddd[,\s]*", "").Trim(' ', ',');
 }
 
+public static class FrameTimeZone
+{
+    /// <summary>
+    /// The tablet's time zone: its IANA name if the server knows it (DST-correct for events days away), else a
+    /// fixed offset from JavaScript's getTimezoneOffset() (minutes, positive west of UTC), else UTC.
+    /// </summary>
+    public static TimeZoneInfo Resolve(string? ianaName, int? offsetMinutes)
+    {
+        if (!string.IsNullOrWhiteSpace(ianaName) && ianaName.Length <= 64
+            && TimeZoneInfo.TryFindSystemTimeZoneById(ianaName.Trim(), out var zone))
+        {
+            return zone;
+        }
+
+        if (offsetMinutes is { } minutes && Math.Abs(minutes) <= 14 * 60)
+        {
+            var offset = TimeSpan.FromMinutes(-minutes);
+            return TimeZoneInfo.CreateCustomTimeZone($"UTC{(offset < TimeSpan.Zero ? "-" : "+")}{offset:hh\\:mm}", offset, null, null);
+        }
+
+        return TimeZoneInfo.Utc;
+    }
+}
+
 public static class FrameCulture
 {
     /// <summary>The tablet's preferred language from Accept-Language, so dates read naturally on that device.</summary>

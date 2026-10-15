@@ -2,6 +2,7 @@ using System.Net;
 using System.Text.Json;
 using Microsoft.Extensions.Options;
 using SSR_Frameinator.Core.Assets;
+using SSR_Frameinator.Core.Calendar;
 using SSR_Frameinator.Core.Display;
 using SSR_Frameinator.Core.Immich;
 using SSR_Frameinator.Core.Services;
@@ -25,6 +26,7 @@ public sealed class SetupService(
     ImmichProbe probe,
     PhotoFetchService photos,
     IPhotoPool pool,
+    CalendarService calendars,
     IConfiguration configuration)
 {
     private const int MaxAlbums = 200;
@@ -222,6 +224,128 @@ public sealed class SetupService(
         }
 
         return best;
+    }
+
+    // ---- Calendars ------------------------------------------------------------------------------
+
+    /// <summary>The calendars added so far (names, colours, where they point; never the links), with their status.</summary>
+    public (IReadOnlyList<CalendarFeedSummary>? Feeds, string? Error) GetCalendars(string? pin) =>
+        Authorize(pin) is { } denied ? (null, denied) : (calendars.GetSummaries(), null);
+
+    /// <summary>
+    /// Upcoming events from every calendar, for the Display step's preview (the page lays them out with the
+    /// unsaved settings). Empty without the PIN.
+    /// </summary>
+    public async Task<(IReadOnlyList<CalendarOccurrence> Occurrences, IReadOnlyDictionary<string, CalendarFeed> Feeds)>
+        GetCalendarEventsAsync(string? pin, CancellationToken ct = default)
+    {
+        if (Authorize(pin) is not null)
+        {
+            return ([], new Dictionary<string, CalendarFeed>());
+        }
+
+        var occurrences = await calendars.GetOccurrencesAsync(ct);
+        return (occurrences, calendars.Feeds.ToDictionary(f => f.Id));
+    }
+
+    /// <summary>Downloads and reads a calendar link without saving it.</summary>
+    public async Task<CalendarTestResponse> TestCalendarAsync(string? pin, string? url, CancellationToken ct = default)
+    {
+        if (Authorize(pin) is { } denied)
+        {
+            return new CalendarTestResponse(false, denied);
+        }
+
+        return CalendarFeeds.NormalizeUrl(url) is { } normalized
+            ? await calendars.TestAsync(normalized, ct)
+            : new CalendarTestResponse(false, InvalidCalendarUrl);
+    }
+
+    /// <summary>Tests a calendar link again and adds it if it works.</summary>
+    public async Task<CalendarTestResponse> AddCalendarAsync(string? pin, string? name, string? url, string? color, CancellationToken ct = default)
+    {
+        if (Authorize(pin) is { } denied)
+        {
+            return new CalendarTestResponse(false, denied);
+        }
+
+        if (CalendarFeeds.NormalizeUrl(url) is not { } normalized)
+        {
+            return new CalendarTestResponse(false, InvalidCalendarUrl);
+        }
+
+        var feeds = calendars.Feeds.ToList();
+        if (feeds.Count >= CalendarFeeds.MaxFeeds)
+        {
+            return new CalendarTestResponse(false, $"That's the most calendars Frameinator takes ({CalendarFeeds.MaxFeeds}).");
+        }
+
+        if (feeds.Any(f => string.Equals(f.Url, normalized, StringComparison.Ordinal)))
+        {
+            return new CalendarTestResponse(false, "That calendar has already been added.");
+        }
+
+        var test = await calendars.TestAsync(normalized, ct);
+        if (!test.Ok)
+        {
+            return test;
+        }
+
+        var feedName = CleanCalendarName(name) ?? $"Calendar {feeds.Count + 1}";
+        feeds.Add(new CalendarFeed(Guid.NewGuid().ToString("N"), feedName, CalendarFeeds.NormalizeColor(color), normalized));
+        await store.SaveCalendarFeedsAsync(feeds, ct);
+        ReloadNow();
+
+        return test with { Message = $"Added \"{feedName}\". {test.Message}" };
+    }
+
+    /// <summary>Renames or recolours a calendar. Returns null on success, otherwise an error.</summary>
+    public async Task<string?> UpdateCalendarAsync(string? pin, string id, string? name, string? color, CancellationToken ct = default)
+    {
+        if (Authorize(pin) is { } denied)
+        {
+            return denied;
+        }
+
+        var feeds = calendars.Feeds.ToList();
+        var index = feeds.FindIndex(f => f.Id == id);
+        if (index < 0)
+        {
+            return "That calendar no longer exists.";
+        }
+
+        feeds[index] = feeds[index] with
+        {
+            Name = CleanCalendarName(name) ?? feeds[index].Name,
+            Color = CalendarFeeds.NormalizeColor(color),
+        };
+        await store.SaveCalendarFeedsAsync(feeds, ct);
+        ReloadNow();
+        return null;
+    }
+
+    /// <summary>Removes a calendar. Returns null on success, otherwise an error.</summary>
+    public async Task<string?> RemoveCalendarAsync(string? pin, string id, CancellationToken ct = default)
+    {
+        if (Authorize(pin) is { } denied)
+        {
+            return denied;
+        }
+
+        var feeds = calendars.Feeds.Where(f => f.Id != id).ToList();
+        await store.SaveCalendarFeedsAsync(feeds, ct);
+        calendars.Forget(id);
+        ReloadNow();
+        return null;
+    }
+
+    private const string InvalidCalendarUrl =
+        "Paste the calendar's full iCal link, starting with https:// (or webcal:// from iCloud).";
+
+    private static string? CleanCalendarName(string? name)
+    {
+        var value = (name ?? "").Trim();
+        return value.Length == 0 ? null : value.Length > CalendarFeeds.MaxNameLength ? value[..CalendarFeeds.MaxNameLength] : value;
     }
 
     // ---- Helpers --------------------------------------------------------------------------------

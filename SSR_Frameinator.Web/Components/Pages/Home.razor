@@ -15,6 +15,15 @@
 <HeadContent>
     @* Fallback if scripting is off entirely: reload the page for a new photo. *@
     <noscript><meta http-equiv="refresh" content="@_display.IntervalSeconds" /></noscript>
+
+    @* Full screen on iPad/iPhone: Safari can't make a normal page full screen (iOS 12 only does that for video),
+       but "Add to Home Screen" opens it as a standalone app without Safari's bars when these are present.
+       iOS reads them when the icon is added, so an icon added before this existed must be removed and re-added. *@
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="Frameinator" />
+    <link rel="apple-touch-icon" href="apple-touch-icon.png" />
 </HeadContent>
 
 <div id="frame"
@@ -98,6 +107,8 @@
         var next = await Frame.GetNextAsync();
         if (next is null)
         {
+            // No photo yet (not set up, or Immich unreachable): the clock and calendar don't need Immich, so show them.
+            _display = Frame.GetDisplay();
             return;
         }
 

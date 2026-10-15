@@ -1,4 +1,6 @@
+using System.Globalization;
 using System.Net;
+using SSR_Frameinator.Core.Calendar;
 using Microsoft.Extensions.Options;
 using SSR_Frameinator.Core.Display;
 using SSR_Frameinator.Core.Dto;
@@ -12,6 +14,8 @@ public sealed class FrameService(
     IPhotoPool pool,
     PhotoFetchService photos,
     IOptionsMonitor<DisplayOptions> displayOptions,
+    CalendarService calendars,
+    TimeProvider time,
     ILogger<FrameService> logger)
 {
     /// <summary>
@@ -44,6 +48,26 @@ public sealed class FrameService(
         }
 
         return new NextAssetResponse(id, details, display);
+    }
+
+    /// <summary>The current display settings (for a frame that has no photo yet: clock and calendar still work).</summary>
+    public DisplaySettings GetDisplay() => displayOptions.CurrentValue.ToSettings();
+
+    /// <summary>
+    /// The calendar overlay for a frame in the given time zone and language, or null when the calendar is switched
+    /// off. Never throws for calendar problems: a calendar that can't be read just contributes nothing.
+    /// </summary>
+    public async Task<CalendarAgenda?> GetCalendarAsync(TimeZoneInfo timeZone, CultureInfo culture, CancellationToken ct = default)
+    {
+        var display = displayOptions.CurrentValue.ToSettings();
+        if (!display.ShowCalendar)
+        {
+            return null;
+        }
+
+        var occurrences = await calendars.GetOccurrencesAsync(ct);
+        var feeds = calendars.Feeds.ToDictionary(f => f.Id);
+        return CalendarAgendaBuilder.Build(occurrences, feeds, display, timeZone, culture, time.GetUtcNow());
     }
 
     /// <summary>

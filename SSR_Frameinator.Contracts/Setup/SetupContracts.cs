@@ -50,3 +50,14 @@ public sealed record SetupAlbumsResponse(IReadOnlyList<AlbumSummary> Albums, IRe
 
 /// <summary>Body for PUT /setup/albums. An empty list means "use the default pool".</summary>
 public sealed record AlbumSelectionRequest(IReadOnlyList<string> AlbumIds);
+
+/// <summary>
+/// A calendar added on the setup page. The link itself is a secret (anyone with it can read the calendar), so it's
+/// never sent back to the page: only the site it comes from.
+/// </summary>
+/// <param name="Source">Where the link points, e.g. "calendar.google.com".</param>
+/// <param name="Status">The last refresh's outcome, e.g. "12 upcoming events" or an error to fix.</param>
+public sealed record CalendarFeedSummary(string Id, string Name, string Color, string Source, string? Status = null, bool Ok = true);
+
+/// <summary>Result of testing (and optionally adding) a calendar link.</summary>
+public sealed record CalendarTestResponse(bool Ok, string Message, int EventCount = 0);

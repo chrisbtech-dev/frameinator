@@ -21,6 +21,16 @@ public enum FrameCorner
 /// <param name="InfoTextSize">Photo info text size, percent of normal (date taken, location, description scale together).</param>
 /// <param name="ClockTimeSize">Clock time size, percent of normal.</param>
 /// <param name="ClockDateSize">Clock date size, percent of normal.</param>
+/// <param name="ShowCalendar">Show upcoming events from the calendars added on the setup page.</param>
+/// <param name="CalendarDays">How many days ahead to show, today included.</param>
+/// <param name="CalendarMaxEvents">At most this many events in total.</param>
+/// <param name="CalendarTextSize">Calendar text size, percent of normal.</param>
+/// <param name="CalendarShowTime">Show each event's start time ("All day" for all-day events).</param>
+/// <param name="CalendarShowEndTime">Show the end time too ("3:00 – 4:00 PM").</param>
+/// <param name="CalendarShowLocation">Show the event's location under its title.</param>
+/// <param name="CalendarShowName">Show which calendar the event is from.</param>
+/// <param name="CalendarShowColor">A dot in the calendar's colour before each event.</param>
+/// <param name="CalendarShowAllDay">Include all-day events (birthdays, holidays...).</param>
 public sealed record DisplaySettings(
     bool ShowDate,
     bool ShowLocation,
@@ -33,7 +43,18 @@ public sealed record DisplaySettings(
     FrameCorner ClockCorner = FrameCorner.TopRight,
     int InfoTextSize = DisplaySettings.DefaultTextSize,
     int ClockTimeSize = DisplaySettings.DefaultTextSize,
-    int ClockDateSize = DisplaySettings.DefaultTextSize)
+    int ClockDateSize = DisplaySettings.DefaultTextSize,
+    bool ShowCalendar = false,
+    FrameCorner CalendarCorner = FrameCorner.TopLeft,
+    int CalendarDays = DisplaySettings.DefaultCalendarDays,
+    int CalendarMaxEvents = DisplaySettings.DefaultCalendarMaxEvents,
+    int CalendarTextSize = DisplaySettings.DefaultTextSize,
+    bool CalendarShowTime = true,
+    bool CalendarShowEndTime = false,
+    bool CalendarShowLocation = false,
+    bool CalendarShowName = false,
+    bool CalendarShowColor = true,
+    bool CalendarShowAllDay = true)
 {
     public const int DefaultIntervalSeconds = 30;
     public const int MinIntervalSeconds = 5;
@@ -42,6 +63,11 @@ public sealed record DisplaySettings(
     public const int DefaultTextSize = 100;
     public const int MinTextSize = 50;
     public const int MaxTextSize = 250;
+
+    public const int DefaultCalendarDays = 3;
+    public const int MaxCalendarDays = 14;
+    public const int DefaultCalendarMaxEvents = 6;
+    public const int MaxCalendarMaxEvents = 20;
 
     public static DisplaySettings Default { get; } = new(
         ShowDate: true,
@@ -59,7 +85,10 @@ public sealed record DisplaySettings(
         $"{(ShowDate ? 1 : 0)}{(ShowLocation ? 1 : 0)}{(ShowDescription ? 1 : 0)}"
         + $"{(MotionEffect ? 1 : 0)}{(ShowClock ? 1 : 0)}{(BlurBackground ? 1 : 0)}"
         + $"-{(int)InfoCorner}{(int)ClockCorner}-{IntervalSeconds}"
-        + $"-{InfoTextSize}.{ClockTimeSize}.{ClockDateSize}";
+        + $"-{InfoTextSize}.{ClockTimeSize}.{ClockDateSize}"
+        + $"-c{(ShowCalendar ? 1 : 0)}{(int)CalendarCorner}.{CalendarDays}.{CalendarMaxEvents}.{CalendarTextSize}."
+        + $"{(CalendarShowTime ? 1 : 0)}{(CalendarShowEndTime ? 1 : 0)}{(CalendarShowLocation ? 1 : 0)}"
+        + $"{(CalendarShowName ? 1 : 0)}{(CalendarShowColor ? 1 : 0)}{(CalendarShowAllDay ? 1 : 0)}";
 
     /// <summary>Brings an interval into range; zero/negative means "use the default".</summary>
     public static int ClampInterval(int seconds) =>
@@ -76,8 +105,30 @@ public sealed record DisplaySettings(
         InfoTextSize = ClampTextSize(InfoTextSize),
         ClockTimeSize = ClampTextSize(ClockTimeSize),
         ClockDateSize = ClampTextSize(ClockDateSize),
+        CalendarTextSize = ClampTextSize(CalendarTextSize),
+        CalendarDays = CalendarDays <= 0 ? DefaultCalendarDays : Math.Clamp(CalendarDays, 1, MaxCalendarDays),
+        CalendarMaxEvents = CalendarMaxEvents <= 0
+            ? DefaultCalendarMaxEvents
+            : Math.Clamp(CalendarMaxEvents, 1, MaxCalendarMaxEvents),
     };
 }
+
+/// <summary>
+/// The calendar overlay, ready to show: days in order, each with its events. Every string is already formatted
+/// for the frame's language and time zone, so frame.js only drops text into the page. Fields that are switched
+/// off are null.
+/// </summary>
+public sealed record CalendarAgenda(IReadOnlyList<CalendarAgendaDay> Days)
+{
+    public static CalendarAgenda Empty { get; } = new([]);
+}
+
+/// <param name="Label">"Today", "Tomorrow", or e.g. "Thursday, October 16".</param>
+public sealed record CalendarAgendaDay(string Label, IReadOnlyList<CalendarAgendaItem> Items);
+
+/// <param name="Time">"3:00 PM", "3:00 – 4:00 PM" or "All day".</param>
+/// <param name="Color">The calendar's colour as #rrggbb.</param>
+public sealed record CalendarAgendaItem(string? Time, string Title, string? Location, string? Calendar, string? Color);
 
 /// <summary>Per-photo details for the info overlay. Fields that are switched off (or unknown) are null.</summary>
 /// <param name="TakenOn">Local calendar date the photo was taken.</param>
