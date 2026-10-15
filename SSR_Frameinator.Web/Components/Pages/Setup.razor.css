@@ -851,3 +851,10 @@ h3 {
         padding: 0.35rem 0.35rem 0;
     }
 }
+
+.app-version {
+    margin-top: 2rem;
+    color: var(--muted);
+    font-size: 0.8rem;
+    text-align: center;
+}

@@ -462,6 +462,11 @@ h1:focus {
         color: #e5e7eb;
     }
 
+.frame-status-version {
+    font-size: 0.75rem;
+    color: #6a7282;
+}
+
 .blazor-error-boundary {
     background: #b32121;
     padding: 1rem;

@@ -15,6 +15,9 @@
          sees Razor files at restore time. The Dockerfile restores from the .csproj alone (for layer caching),
          which silently dropped blazor.web.js from the image (setup page stuck on "Loading..."). Opt in explicitly. -->
     <RequiresAspNetWebAssets>true</RequiresAspNetWebAssets>
+    <!-- Shown in the UI (AppVersion). Local builds say "dev"; release images get the tag's version and commit from
+         the Dockerfile's VERSION / COMMIT build arguments (set by .github/workflows/docker.yml). -->
+    <Version>0.0.0-dev</Version>
   </PropertyGroup>
 
 </Project>

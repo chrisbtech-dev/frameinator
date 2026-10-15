@@ -1,6 +1,7 @@
 using Microsoft.Extensions.Options;
 using SSR_Frameinator.Core;
 using SSR_Frameinator.Core.Dev;
+using SSR_Frameinator.Web;
 using SSR_Frameinator.Web.Access;
 using SSR_Frameinator.Web.Components;
 using SSR_Frameinator.Web.Frame;
@@ -27,6 +28,8 @@ builder.AddFrameinatorCore();
 builder.Services.AddOptions<AccessOptions>().BindConfiguration("Access");
 
 var app = builder.Build();
+
+app.Logger.LogInformation("Frameinator {Version}", AppVersion.Display);
 
 await app.InitializeFrameinatorCoreAsync();
 

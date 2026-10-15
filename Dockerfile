@@ -20,8 +20,15 @@ COPY SSR_Frameinator.Web/ SSR_Frameinator.Web/
 COPY SSR_Frameinator.Core/ SSR_Frameinator.Core/
 COPY SSR_Frameinator.Contracts/ SSR_Frameinator.Contracts/
 COPY SSR_Frameinator.ServiceDefaults/ SSR_Frameinator.ServiceDefaults/
+
+# Shown in the UI (setup page footer, the frame's waiting screen) and logged at startup. The release workflow passes
+# the tag's version and the commit; a local build is "0.0.0-dev". Declared here, after the restore, so changing them
+# doesn't invalidate the cached restore layer.
+ARG VERSION=0.0.0-dev
+ARG COMMIT=
 RUN dotnet publish SSR_Frameinator.Web/SSR_Frameinator.Web.csproj \
-    -c Release -a $TARGETARCH --no-restore -o /app /p:UseAppHost=false
+    -c Release -a $TARGETARCH --no-restore -o /app /p:UseAppHost=false \
+    "/p:Version=$VERSION" "/p:SourceRevisionId=$COMMIT"
 
 FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS final
 WORKDIR /app
