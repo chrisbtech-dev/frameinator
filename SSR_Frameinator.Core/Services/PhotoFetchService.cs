@@ -64,11 +64,6 @@ public class PhotoFetchService(HttpClient client) : IAssetSource
         }
     }
 
-    public async Task<ServiceResponse<GetKeyInfoResponse>> GetKeyInfoAsync(GetKeyInfoRequest request)
-    {
-        return new ServiceResponse<GetKeyInfoResponse>();
-    }
-
     public async Task<ServiceResponse<GetAlbumsResponse>> GetAlbumsAsync(CancellationToken ct = default)
     {
         try
