@@ -1,5 +1,4 @@
 using System.Net;
-using System.Text.Json;
 using Microsoft.Extensions.Options;
 using SSR_Frameinator.Core.Assets;
 using SSR_Frameinator.Core.Calendar;
@@ -23,8 +22,8 @@ public sealed class SetupService(
     IOptionsMonitor<DisplayOptions> displayOptions,
     SetupPinGuard guard,
     SettingsStore store,
-    ImmichProbe probe,
-    PhotoFetchService photos,
+    IImmichProbe probe,
+    IImmichClient immich,
     IPhotoPool pool,
     CalendarService calendars,
     IHttpContextAccessor httpContextAccessor,
@@ -130,14 +129,13 @@ public sealed class SetupService(
             return (null, "Connect to Immich first.");
         }
 
-        var result = await photos.GetAlbumsAsync(ct);
+        var result = await immich.GetAlbumsAsync(ct);
         if (!result.Success || result.Data is null)
         {
             return (null, result.Message);
         }
 
-        var albums = result.Data.Albums
-            .Select(a => new AlbumSummary(a.Id, a.AlbumName, a.AssetCount, a.Shared))
+        var albums = result.Data
             .OrderBy(a => a.Name, StringComparer.CurrentCultureIgnoreCase)
             .ToList();
 
@@ -234,7 +232,7 @@ public sealed class SetupService(
                 break;
             }
 
-            var asset = await photos.GetAssetAsync(id, ct);
+            var asset = await immich.GetAssetInfoAsync(id, ct);
             var details = asset is { Success: true, Data: not null }
                 ? AssetDetailsMapper.Map(asset.Data, everything)
                 : new AssetDetails(null, null, null);
@@ -402,36 +400,40 @@ public sealed class SetupService(
     private async Task<SetupTestResponse> RunTestAsync(string serverUrl, string apiKey, CancellationToken ct)
     {
         // 1. Is it reachable, and is it Immich?
-        var ping = await TryAsync(() => probe.PingAsync(serverUrl, ct), ct);
-        if (ping.Error is not null)
+        var ping = await probe.PingAsync(serverUrl, ct);
+        if (!ping.Success)
         {
-            return SetupTestResponse.Failed(ping.Error.StatusCode is null
-                ? $"Couldn't reach {serverUrl}. Check the address and that Immich is running.{LoopbackHint(serverUrl)}"
-                : $"{serverUrl} answered with HTTP {ping.Error.StatusCode}. Is this your Immich server's address (usually port 2283)?");
+            return SetupTestResponse.Failed(ping.StatusCode switch
+            {
+                0 => $"Couldn't reach {serverUrl}. Check the address and that Immich is running.{LoopbackHint(serverUrl)}",
+                _ => $"{serverUrl} answered with HTTP {(int)ping.StatusCode}. Is this your Immich server's address (usually port 2283)?",
+            });
         }
 
-        if (ping.Value?.Res != "pong")
+        if (!ping.Data)
         {
             return SetupTestResponse.Failed($"{serverUrl} answered, but not like an Immich server.");
         }
 
-        // 2. Which version? (Doesn't need the key.)
-        var version = await TryAsync(() => probe.GetVersionAsync(serverUrl, ct), ct);
-        var versionText = version.Value?.ToString();
+        // 2. Which version? (Doesn't need the key; only used in messages, so a failure here is fine.)
+        var version = await probe.GetVersionAsync(serverUrl, ct);
+        var versionText = version.Success ? version.Data : null;
 
         // 3. Is the key valid, and does it have what the frame needs?
-        var key = await TryAsync(() => probe.GetKeyInfoAsync(serverUrl, apiKey, ct), ct);
-        if (key.Error is not null)
+        var key = await probe.GetKeyInfoAsync(serverUrl, apiKey, ct);
+        if (!key.Success || key.Data is null)
         {
-            return SetupTestResponse.Failed(key.Error.StatusCode == (int)HttpStatusCode.Unauthorized
-                ? "Immich rejected the API key. Check it was copied completely and hasn't been deleted."
-                : $"Couldn't check the API key ({key.Error.Message}).") with { Version = versionText };
+            return SetupTestResponse.Failed(key.StatusCode switch
+            {
+                HttpStatusCode.Unauthorized => "Immich rejected the API key. Check it was copied completely and hasn't been deleted.",
+                _ => $"Couldn't check the API key ({key.Message}).",
+            }) with { Version = versionText };
         }
 
-        List<string> granted = key.Value?.Permissions ?? [];
+        var granted = key.Data.Permissions;
         List<string> missing = granted.Contains("all")
             ? []
-            : ImmichProbe.RequiredPermissions.Except(granted).ToList();
+            : IImmichProbe.RequiredPermissions.Except(granted).ToList();
 
         var connectedTo = versionText is null ? "Immich" : $"Immich v{versionText}";
         if (missing.Count > 0)
@@ -441,42 +443,16 @@ public sealed class SetupService(
                 $"Connected to {connectedTo}, but the API key is missing: {string.Join(", ", missing)}. "
                 + "Edit the key's permissions in Immich (Account Settings → API Keys) and test again.",
                 versionText,
-                key.Value?.Name,
+                key.Data.Name,
                 missing);
         }
 
         return new SetupTestResponse(
             true,
-            $"Connected to {connectedTo} using the key \"{key.Value?.Name}\".",
+            $"Connected to {connectedTo} using the key \"{key.Data.Name}\".",
             versionText,
-            key.Value?.Name,
+            key.Data.Name,
             []);
-    }
-
-    private sealed record StepError(int? StatusCode, string Message);
-
-    private readonly record struct StepResult<T>(T? Value, StepError? Error);
-
-    /// <summary>Runs one probe call, turning network/HTTP/JSON failures into a <see cref="StepError"/>.</summary>
-    private static async Task<StepResult<T>> TryAsync<T>(Func<Task<T?>> call, CancellationToken ct)
-    {
-        try
-        {
-            return new StepResult<T>(await call(), null);
-        }
-        catch (HttpRequestException ex)
-        {
-            return new StepResult<T>(default, new StepError((int?)ex.StatusCode, ex.Message));
-        }
-        catch (TaskCanceledException) when (!ct.IsCancellationRequested)
-        {
-            return new StepResult<T>(default, new StepError(null, "timed out"));
-        }
-        catch (JsonException ex)
-        {
-            // Something answered with a non-JSON page (another web app on that port, a login portal...).
-            return new StepResult<T>(default, new StepError(200, ex.Message));
-        }
     }
 
     private static bool TryNormalize(

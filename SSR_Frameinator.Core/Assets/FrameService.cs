@@ -3,7 +3,7 @@ using System.Net;
 using SSR_Frameinator.Core.Calendar;
 using Microsoft.Extensions.Options;
 using SSR_Frameinator.Core.Display;
-using SSR_Frameinator.Core.Dto;
+using SSR_Frameinator.Core.Immich;
 using SSR_Frameinator.Core.Services;
 using SSR_Frameinator.Contracts.Frame;
 
@@ -12,7 +12,7 @@ namespace SSR_Frameinator.Core.Assets;
 /// <summary>What the frame page and its <c>/frame/*</c> endpoints need: the next photo, and its image.</summary>
 public sealed class FrameService(
     IPhotoPool pool,
-    PhotoFetchService photos,
+    IImmichClient immich,
     IOptionsMonitor<DisplayOptions> displayOptions,
     CalendarService calendars,
     TimeProvider time,
@@ -36,7 +36,7 @@ public sealed class FrameService(
         // it's just shown without its info.
         if (display.WantsDetails)
         {
-            var asset = await photos.GetAssetAsync(id, ct);
+            var asset = await immich.GetAssetInfoAsync(id, ct);
             if (asset is { Success: true, Data: not null })
             {
                 details = AssetDetailsMapper.Map(asset.Data, display);
@@ -85,7 +85,7 @@ public sealed class FrameService(
             return new HttpResponseMessage(HttpStatusCode.NotFound);
         }
 
-        var response = await photos.GetPreviewAsync(new GetPreviewRequest { Id = id }, ct);
+        var response = await immich.GetPreviewAsync(id, ct);
 
         if (!response.IsSuccessStatusCode)
         {

@@ -253,7 +253,7 @@ public sealed class PhotoPoolService : IPhotoPool
                 }
             }
 
-            var result = await _sourceFactory().SearchAlbumAssetAsync(albumIds, ct);
+            var result = await _sourceFactory().SearchImageIdsAsync(albumIds, ct);
             if (!result.Success || result.Data is null)
             {
                 _logger.LogWarning("Couldn't build the photo pool: {Message}", result.Message);
@@ -267,7 +267,7 @@ public sealed class PhotoPoolService : IPhotoPool
                 return null;
             }
 
-            var ids = result.Data.AssetIds
+            var ids = result.Data
                 .Where(id => !string.IsNullOrWhiteSpace(id))
                 .Distinct(StringComparer.OrdinalIgnoreCase)
                 .ToList();

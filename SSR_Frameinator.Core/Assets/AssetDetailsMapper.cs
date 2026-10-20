@@ -1,30 +1,20 @@
-using SSR_Frameinator.Core.Dto;
+using SSR_Frameinator.Core.Immich;
 using SSR_Frameinator.Contracts.Frame;
 
 namespace SSR_Frameinator.Core.Assets;
 
-/// <summary>Turns an Immich asset into the frame's info overlay, keeping only the lines that are switched on.</summary>
+/// <summary>Turns an asset's details into the frame's info overlay, keeping only the lines that are switched on.</summary>
 public static class AssetDetailsMapper
 {
-    public static AssetDetails Map(ImmichAsset asset, DisplaySettings display)
-    {
-        var takenAt = asset.LocalDateTime ?? asset.FileCreatedAt;
-
-        return new AssetDetails(
-            TakenOn: display.ShowDate && takenAt is { } at ? DateOnly.FromDateTime(at) : null,
-            Location: display.ShowLocation ? JoinLocation(asset.ExifInfo) : null,
-            Description: display.ShowDescription ? Clean(asset.ExifInfo?.Description) : null);
-    }
+    public static AssetDetails Map(ImmichAssetInfo asset, DisplaySettings display) => new(
+        TakenOn: display.ShowDate && asset.TakenAt is { } at ? DateOnly.FromDateTime(at) : null,
+        Location: display.ShowLocation ? JoinLocation(asset) : null,
+        Description: display.ShowDescription ? Clean(asset.Description) : null);
 
     /// <summary>"City, State, Country", skipping blanks and repeats (e.g. city-states like "Singapore, Singapore").</summary>
-    private static string? JoinLocation(ImmichExif? exif)
+    private static string? JoinLocation(ImmichAssetInfo asset)
     {
-        if (exif is null)
-        {
-            return null;
-        }
-
-        var parts = new[] { exif.City, exif.State, exif.Country }
+        var parts = new[] { asset.City, asset.State, asset.Country }
             .Select(Clean)
             .OfType<string>()
             .Distinct(StringComparer.OrdinalIgnoreCase)

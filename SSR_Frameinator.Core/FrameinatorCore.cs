@@ -66,18 +66,19 @@ public static class FrameinatorCore
         builder.Services.AddHttpContextAccessor(); // SetupService: which device a PIN attempt comes from
 
         // ---- Immich clients -----------------------------------------------------------------------
+        // The app only uses the interfaces in Immich/ImmichContracts.cs; PhotoFetchService and ImmichProbe implement them.
         // Saved-settings client: ImmichAuthHandler points it at the current server and adds the key per request.
         builder.Services.AddTransient<ImmichAuthHandler>();
-        builder.Services.AddHttpClient<PhotoFetchService>(client => client.BaseAddress = ImmichAuthHandler.PlaceholderBase)
+        builder.Services.AddHttpClient<IImmichClient, PhotoFetchService>(client => client.BaseAddress = ImmichAuthHandler.PlaceholderBase)
             .AddHttpMessageHandler<ImmichAuthHandler>();
-        builder.Services.AddTransient<IAssetSource>(sp => sp.GetRequiredService<PhotoFetchService>());
+        builder.Services.AddTransient<IAssetSource>(sp => sp.GetRequiredService<IImmichClient>());
 
         // Probe client for the setup page's Test button: tests values that aren't saved yet. No retries, so a
         // wrong address fails in seconds instead of after the standard resilience handler's backoff.
         // RemoveAllResilienceHandlers is marked experimental (EXTEXP0001) but is the supported way to opt one
         // client out of the resilience handler that AddServiceDefaults adds to every HttpClient.
 #pragma warning disable EXTEXP0001
-        builder.Services.AddHttpClient<ImmichProbe>(client => client.Timeout = TimeSpan.FromSeconds(10))
+        builder.Services.AddHttpClient<IImmichProbe, ImmichProbe>(client => client.Timeout = TimeSpan.FromSeconds(10))
             .RemoveAllResilienceHandlers();
 #pragma warning restore EXTEXP0001
 

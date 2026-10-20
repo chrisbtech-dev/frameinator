@@ -1,227 +1,209 @@
-using SSR_Frameinator.Core.Dto;
-using SSR_Frameinator.Core.Models;
+using System.Net;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using SSR_Frameinator.Contracts.Setup;
+using SSR_Frameinator.Core.Dto.ImmichDto;
+using SSR_Frameinator.Core.Immich;
+using SSR_Frameinator.Core.Models.ImmichModels;
 
 namespace SSR_Frameinator.Core.Services;
 
-public class PhotoFetchService(HttpClient client) : IAssetSource
+/// <summary>
+/// Everything the frame needs from Immich, through the connection saved on the setup page.
+///
+/// The HttpClient comes already set up: ImmichAuthHandler points every request at the saved server and adds the
+/// x-api-key header, so the paths here are relative ("api/albums").
+/// Ping and version aren't in here on purpose, the setup page checks those with ImmichProbe before anything is saved.
+/// </summary>
+public class PhotoFetchService(HttpClient client) : IImmichClient
 {
     private readonly HttpClient _client = client;
 
-    public async Task<ServiceResponse<PingResponse>> PingAsync(CancellationToken ct = default)
-    {
-        try
-        {
-            var body = await _client.GetFromJsonAsync<PingResponse>("/api/server/ping", ct);
-            return new ServiceResponse<PingResponse>
-            {
-                Success = body?.Res == "pong",
-                Data = body,
-                Message = body?.Res == "pong" ? "Immich is reachable." : "That server didn't answer like Immich.",
-            };
-        }
-        catch (HttpRequestException ex)
-        {
-            return new ServiceResponse<PingResponse>
-            {
-                Success = false,
-                StatusCode = ex.StatusCode ?? 0,
-                Message = ex.StatusCode is null
-                    ? $"Couldn't reach the server: {ex.Message}"
-                    : $"Immich returned {(int)ex.StatusCode}.",
-            };
-        }
-        catch (Exception ex) when (ex is TaskCanceledException or System.Text.Json.JsonException
-                                       or InvalidOperationException)
-        {
-            return new ServiceResponse<PingResponse> { Success = false, Message = ex.Message };
-        }
-    }
+    // 500 pages x 1000 per page is 500k photos. If a library ever gets past that, we stop and use what we have
+    // instead of looping forever.
+    private readonly int _maxRequests = 500;
 
-    public async Task<ServiceResponse<GetVersionResponse>> GetVersionAsync(CancellationToken ct = default)
+    // Filters that aren't set get left out of the request instead of sent as null.
+    private static readonly JsonSerializerOptions RequestJson = new(JsonSerializerDefaults.Web)
     {
-        try
-        {
-            var body = await _client.GetFromJsonAsync<GetVersionResponse>("/api/server/version", ct);
-            return new ServiceResponse<GetVersionResponse>
-            {
-                Success = true,
-                Data = body ?? new GetVersionResponse() { Major = -1, Minor = -1, Patch = -1 },
-            };
-        }
-        catch (HttpRequestException ex)
-        {
-            return new ServiceResponse<GetVersionResponse>()
-            {
-                Success = false,
-                StatusCode = ex.StatusCode ?? 0,
-                Message = ex.Message
-            };
-        }
-        catch (Exception ex) when (ex is TaskCanceledException or System.Text.Json.JsonException
-                                       or InvalidOperationException)
-        {
-            return new ServiceResponse<GetVersionResponse> { Success = false, Message = ex.Message };
-        }
-    }
-
-    public async Task<ServiceResponse<GetAlbumsResponse>> GetAlbumsAsync(CancellationToken ct = default)
-    {
-        try
-        {
-            // No query parameters: albums the key's user owns plus albums shared with them.
-            var albums = await _client.GetFromJsonAsync<List<ImmichAlbum>>("api/albums", ct);
-            return new ServiceResponse<GetAlbumsResponse>
-            {
-                Success = true,
-                Data = new GetAlbumsResponse { Albums = albums ?? [] },
-            };
-        }
-        catch (HttpRequestException ex)
-        {
-            return new ServiceResponse<GetAlbumsResponse>
-            {
-                Success = false,
-                StatusCode = ex.StatusCode ?? 0,
-                Message = ex.StatusCode switch
-                {
-                    null => $"Couldn't reach the server: {ex.Message}",
-                    System.Net.HttpStatusCode.Unauthorized => "Immich rejected the saved API key (invalid or revoked).",
-                    System.Net.HttpStatusCode.Forbidden => "The saved API key is missing the album.read permission.",
-                    _ => $"Immich returned {(int)ex.StatusCode}.",
-                },
-            };
-        }
-        catch (Exception ex) when (ex is TaskCanceledException or System.Text.Json.JsonException
-                                       or InvalidOperationException)
-        {
-            return new ServiceResponse<GetAlbumsResponse> { Success = false, Message = ex.Message };
-        }
-    }
-
-public async Task<ServiceResponse<SearchAlbumAssetResponse>> SearchAlbumAssetAsync(
-    IReadOnlyList<string> albumIds, CancellationToken ct = default)
-{
-    var body = new SearchMetadataBody
-    {
-        Filter = new SearchFilter
-        {
-            Type = new FilterTypeAsset { Eq = AssetTypeEnum.Image },
-            AlbumIds = albumIds.Count > 0 ? new IdsFilter { Any = albumIds.ToList() } : null,
-        },
+        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
     };
 
-    var ids = new List<string>();
-    try
+    /// <summary>
+    /// Gets every album the key's user owns or got shared, for the album picker on the setup page. Turns 401/403
+    /// into something that tells you what to go fix.
+    /// </summary>
+    public async Task<ServiceResponse<IReadOnlyList<AlbumSummary>>> GetAlbumsAsync(CancellationToken ct = default)
     {
-        for (var page = 0; page < 500; page++)   // safety cap: 500 pages x 1000 = 500k photos
+        using var request = new HttpRequestMessage(HttpMethod.Get, "api/albums");
+        var res = await SendJsonAsync<List<ImmichAlbumDto>>(request, ct);
+
+        res.Message = res.StatusCode switch
         {
-            using var response = await _client.PostAsJsonAsync("api/search/metadata", body, ct);
-            if (!response.IsSuccessStatusCode)
-            {
-                // Immich's 400 body says exactly which field it didn't like; worth surfacing while developing.
-                var detail = await response.Content.ReadAsStringAsync(ct);
-                return new ServiceResponse<SearchAlbumAssetResponse>
-                {
-                    Success = false,
-                    StatusCode = response.StatusCode,
-                    Message = $"Immich returned {(int)response.StatusCode}: {detail}",
-                };
-            }
-
-            var result = await response.Content.ReadFromJsonAsync<SearchMetadataResponse>(ct);
-            ids.AddRange(result?.Assets.Items.Select(a => a.Id) ?? []);
-
-            body.Cursor = result?.Assets.NextCursor;
-            if (body.Cursor is null)
-            {
-                break;
-            }
-        }
-
-        return new ServiceResponse<SearchAlbumAssetResponse>
-        {
-            Success = true,
-            Data = new SearchAlbumAssetResponse { AssetIds = ids },
+            HttpStatusCode.Unauthorized => "Immich rejected the saved API key (invalid or revoked).",
+            HttpStatusCode.Forbidden => "The saved API key is missing the album.read permission.",
+            _ => res.Message,
         };
+
+        return res.Map<IReadOnlyList<AlbumSummary>>(albums =>
+            albums.Select(a => new AlbumSummary(a.Id, a.AlbumName, a.AssetCount, a.Shared)).ToList());
     }
-    catch (HttpRequestException ex)
-    {
-        return new ServiceResponse<SearchAlbumAssetResponse>
-        {
-            Success = false,
-            StatusCode = ex.StatusCode ?? 0,
-            Message = ex.StatusCode is null ? $"Couldn't reach the server: {ex.Message}" : $"Immich returned {(int)ex.StatusCode}.",
-        };
-    }
-    catch (Exception ex) when (ex is TaskCanceledException or System.Text.Json.JsonException or InvalidOperationException)
-    {
-        return new ServiceResponse<SearchAlbumAssetResponse> { Success = false, Message = ex.Message };
-    }
-}
 
     /// <summary>
-    /// Starts streaming an asset's preview image (Immich's resized JPEG, a good fit for a frame and an old tablet).
-    /// Returns the raw response so the caller can pass the bytes straight through; the caller disposes it.
-    /// Failures come back as a response with a status code rather than an exception.
+    /// Every image ID in the selected albums, for the photo pool to shuffle. With no albums selected you get the
+    /// key user's own timeline. Immich hands back a page at a time with a nextCursor, so this keeps going until
+    /// there isn't one.
     /// </summary>
-    public async Task<HttpResponseMessage> GetPreviewAsync(GetPreviewRequest request, CancellationToken ct = default)
+    public async Task<ServiceResponse<IReadOnlyList<string>>> SearchImageIdsAsync(IReadOnlyList<string> albumIds,
+        CancellationToken ct = default)
     {
-        // Asset IDs are UUIDs; anything else can't exist, so don't bother Immich with it.
-        if (!Guid.TryParse(request.Id, out _))
+        var assetIds = new List<string>();
+        var hasMore = true;
+        var currentRequest = 1;
+        var overflow = false;
+
+        var payload = new ImmichSearchRequest()
         {
-            return new HttpResponseMessage(System.Net.HttpStatusCode.NotFound);
+            Filter = new SearchFilter()
+            {
+                AlbumIds = albumIds.Count > 0 ? new IdsFilter { Any = albumIds.ToList() } : null,
+                Type = new EnumFilterAssetType()
+                {
+                    Eq = AssetTypeEnum.IMAGE
+                }
+            },
+        };
+        while (hasMore)
+        {
+            if (currentRequest++ > _maxRequests)
+            {
+                overflow = true;
+                break;
+            }
+
+            using var request = new HttpRequestMessage(HttpMethod.Post, "api/search/metadata");
+            request.Content = JsonContent.Create(payload, options: RequestJson);
+
+            var next = await SendJsonAsync<ImmichSearchResponse>(request, ct);
+            if (next.Success)
+            {
+                assetIds.AddRange(next.Data?.Assets.Items.Select(s => s.Id) ?? []);
+                hasMore = next.Data?.Assets.NextCursor != null;
+                payload.Cursor = next.Data?.Assets.NextCursor;
+            }
+            else
+            {
+                return ServiceResponse.Fail<IReadOnlyList<string>>(next.StatusCode, next.Message);
+            }
         }
 
+        var res = ServiceResponse.Ok<IReadOnlyList<string>>(assetIds);
+        if (overflow)
+            res.Message = $"Hit the {_maxRequests} page limit, using the {assetIds.Count} photos found so far";
+        return res;
+    }
+
+    /// <summary>
+    /// One photo's date, place and description for the info overlay (and the preview on the Display step).
+    /// The date is localDateTime, the wall-clock time where it was taken, falling back to fileCreatedAt.
+    /// </summary>
+    public async Task<ServiceResponse<ImmichAssetInfo>> GetAssetInfoAsync(string id, CancellationToken ct = default)
+    {
+        if (Guid.TryParse(id, out Guid guid))
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Get, $"api/assets/{guid}");
+            var res = await SendJsonAsync<ImmichGetAssetInfoResponse>(request, ct);
+            return res.Map<ImmichAssetInfo>(v =>
+            {
+                var exif = v.ExifInfo;
+                return new ImmichAssetInfo(v.LocalDateTime ?? v.FileCreatedAt, exif?.City, exif?.State,
+                    exif?.Country, exif?.Description);
+            });
+        }
+
+        return ServiceResponse.Fail<ImmichAssetInfo>(HttpStatusCode.BadRequest, "Invalid id");
+    }
+
+    /// <summary>
+    /// Starts streaming the preview-size JPEG for a photo. ResponseHeadersRead means it comes back as soon as the
+    /// headers land, so the image streams through to the tablet instead of being loaded into memory first.
+    ///
+    /// The response is handed back as-is and NOT disposed here, the caller owns it. Immich being down comes back as
+    /// 502/504, so the frame knows to try again later instead of dropping the photo.
+    /// </summary>
+    public async Task<HttpResponseMessage> GetPreviewAsync(string id, CancellationToken ct = default)
+    {
+        if (Guid.TryParse(id, out var guid))
+        {
+            try
+            {
+                using var request = new HttpRequestMessage(HttpMethod.Get, $"api/assets/{guid}/thumbnail?size=preview");
+                var res = await _client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
+                return res;
+            }
+            catch (HttpRequestException)
+            {
+                return new HttpResponseMessage(HttpStatusCode.BadGateway);
+            }
+            catch (TaskCanceledException) when (!ct.IsCancellationRequested)
+            {
+                return new HttpResponseMessage(HttpStatusCode.GatewayTimeout);
+            }
+            catch (InvalidOperationException)
+            {
+                return new HttpResponseMessage(HttpStatusCode.ServiceUnavailable); // not set up yet
+            }
+        }
+
+        return new HttpResponseMessage()
+        {
+            StatusCode = HttpStatusCode.BadRequest,
+            ReasonPhrase = "Invalid id"
+        };
+    }
+
+    /// <summary>
+    /// Sends the request and reads the JSON into T, with every failure coming back as a Fail instead of an
+    /// exception:
+    ///   - Immich answered with an error: that status code, plus Immich's body
+    ///   - couldn't connect / timed out: 0
+    ///   - nothing saved yet (ImmichAuthHandler throws InvalidOperationException): 503
+    ///   - answered with something that isn't JSON: 200
+    /// The caller cancelling still throws, on purpose.
+    /// </summary>
+    private async Task<ServiceResponse<T>> SendJsonAsync<T>(HttpRequestMessage request, CancellationToken ct)
+        where T : class
+    {
         try
         {
-            // ResponseHeadersRead: return as soon as the headers arrive so the image is streamed through,
-            // not buffered in memory. "fullsize" isn't used: it can redirect to the original, which needs asset.download.
-            return await _client.GetAsync(
-                $"api/assets/{Uri.EscapeDataString(request.Id)}/thumbnail?size=preview",
-                HttpCompletionOption.ResponseHeadersRead,
-                ct);
+            using var response = await _client.SendAsync(request, ct);
+            if (!response.IsSuccessStatusCode)
+            {
+                var detail = await response.Content.ReadAsStringAsync(ct);
+                return ServiceResponse.Fail<T>(response.StatusCode,
+                    $"Immich returned {(int)response.StatusCode} {response.ReasonPhrase}: {detail}");
+            }
+
+            var data = await response.Content.ReadFromJsonAsync<T>(ct);
+            return data is null
+                ? ServiceResponse.Fail<T>(HttpStatusCode.OK, "The server answered with an empty response")
+                : ServiceResponse.Ok(data);
         }
-        catch (HttpRequestException)
+        catch (HttpRequestException e)
         {
-            return new HttpResponseMessage(System.Net.HttpStatusCode.BadGateway); // Immich unreachable
+            return ServiceResponse.Fail<T>(e.StatusCode ?? 0, $"Couldn't reach Immich: {e.Message}");
         }
         catch (TaskCanceledException) when (!ct.IsCancellationRequested)
         {
-            return new HttpResponseMessage(System.Net.HttpStatusCode.GatewayTimeout);
+            return ServiceResponse.Fail<T>(0, "The server timed out");
         }
-        catch (InvalidOperationException)
+        catch (InvalidOperationException e)
         {
-            return new HttpResponseMessage(System.Net.HttpStatusCode.ServiceUnavailable); // not set up yet
+            return ServiceResponse.Fail<T>(HttpStatusCode.ServiceUnavailable, e.Message);
         }
-    }
-
-    /// <summary>One asset's details (date, place, description) for the frame's info overlay. Needs asset.read.</summary>
-    public async Task<ServiceResponse<ImmichAsset>> GetAssetAsync(string id, CancellationToken ct = default)
-    {
-        if (!Guid.TryParse(id, out _))
+        catch (JsonException e)
         {
-            return new ServiceResponse<ImmichAsset> { Success = false, StatusCode = System.Net.HttpStatusCode.NotFound, Message = "Not an asset ID." };
-        }
-
-        try
-        {
-            var asset = await _client.GetFromJsonAsync<ImmichAsset>($"api/assets/{Uri.EscapeDataString(id)}", ct);
-            return asset is null
-                ? new ServiceResponse<ImmichAsset> { Success = false, Message = "Immich returned an empty asset." }
-                : new ServiceResponse<ImmichAsset> { Success = true, Data = asset };
-        }
-        catch (HttpRequestException ex)
-        {
-            return new ServiceResponse<ImmichAsset>
-            {
-                Success = false,
-                StatusCode = ex.StatusCode ?? 0,
-                Message = ex.StatusCode is null ? $"Couldn't reach the server: {ex.Message}" : $"Immich returned {(int)ex.StatusCode}.",
-            };
-        }
-        catch (Exception ex) when (ex is TaskCanceledException or System.Text.Json.JsonException or InvalidOperationException)
-        {
-            return new ServiceResponse<ImmichAsset> { Success = false, Message = ex.Message };
+            return ServiceResponse.Fail<T>(HttpStatusCode.OK, $"Not an Immich response: {e.Message}");
         }
     }
 }
