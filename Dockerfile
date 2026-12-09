@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 # Frameinator: one image with everything (the frame page, the setup page and the Immich integration).
-#   docker build -t ssr-frameinator .
+#   docker build -t frameinator .
 
 # The SDK stage runs on the build machine's own architecture and cross-compiles for the target, so multi-arch
 # builds (amd64 + arm64) don't have to emulate the whole .NET build.

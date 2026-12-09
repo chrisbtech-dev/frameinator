@@ -17,15 +17,15 @@ sees your Immich address or API key.
 It's a single container. With Docker Compose, all you need is [`docker-compose.yml`](docker-compose.yml):
 
 ```bash
-git clone https://github.com/chrisbtech-dev/SSR-Frameinator.git
-cd SSR-Frameinator
+git clone https://github.com/chrisbtech-dev/frameinator.git
+cd frameinator
 docker compose up -d
 ```
 
 Or with plain Docker:
 
 ```bash
-docker run -d --name frameinator --restart unless-stopped -p 8777:8080 -v frameinator-data:/data ghcr.io/chrisbtech-dev/ssr-frameinator:latest
+docker run -d --name frameinator --restart unless-stopped -p 8777:8080 -v frameinator-data:/data ghcr.io/chrisbtech-dev/frameinator:latest
 ```
 
 Then:

@@ -11,11 +11,13 @@
 #
 # To build the image from source instead of pulling it:  docker compose up -d --build
 
+# The project name prefixes the volume (ssr-frameinator_frameinator-data). It predates the rename to "frameinator"
+# and stays as is, so existing installs keep their settings.
 name: ssr-frameinator
 
 services:
   frameinator:
-    image: ghcr.io/chrisbtech-dev/ssr-frameinator:latest
+    image: ghcr.io/chrisbtech-dev/frameinator:latest
     build: .
     restart: unless-stopped
     environment:

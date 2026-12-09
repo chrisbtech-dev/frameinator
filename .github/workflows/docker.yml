@@ -1,5 +1,5 @@
 # Builds and publishes the Frameinator image to GitHub Container Registry:
-#   ghcr.io/chrisbtech-dev/ssr-frameinator
+#   ghcr.io/chrisbtech-dev/frameinator
 #
 # Release: push a version tag, e.g.  git tag v1.0.0 && git push origin v1.0.0
 #   -> tags 1.0.0, 1.0 and latest (latest only for non-prerelease versions).
@@ -52,7 +52,7 @@ jobs:
       - id: meta
         uses: docker/metadata-action@v5
         with:
-          images: ghcr.io/${{ github.repository_owner }}/ssr-frameinator
+          images: ghcr.io/${{ github.repository_owner }}/frameinator
           tags: |
             type=semver,pattern={{version}}
             type=semver,pattern={{major}}.{{minor}}
