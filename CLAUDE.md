@@ -31,8 +31,8 @@ A fresh **Blazor Server** photo-frame app that displays photos from an existing,
 - Image bytes: thumbnail / view-asset endpoints return **binary**. Read as a stream; don't deserialize.
 
 ## Division of work
-- **Backend (Christopher):** API client, image pool selection, image streaming, config validation.
-- **Frontend (possibly Claude):** first-run setup page, rotation + transitions, optional weather widget.
+- **Backend (maintainer):** API client, image pool selection, image streaming, config validation.
+- **Frontend (Claude):** first-run setup page, rotation + transitions, optional weather widget.
 
 ---
 
@@ -123,9 +123,8 @@ A fresh **Blazor Server** photo-frame app that displays photos from an existing,
       non-root, `/data`). v0.1.0 shipped two images (`-api`, `-web`); those GHCR packages are now unused.
 - [x] `docker-compose.yml`: one `frameinator` service, one named volume `frameinator-data`
 - [x] Health checks without curl: `dotnet App.dll --healthcheck` (ServiceDefaults); `/health` mapped in all environments
-- [x] GHCR workflow (`.github/workflows/docker.yml`) on `v*.*.*` tags; images stay private (VM pulls with a
-      classic token that only has `read:packages`)
-- [x] Optional access key for exposing via a reverse proxy (Nginx Proxy Manager planned): `Access__Key` /
+- [x] GHCR workflow (`.github/workflows/docker.yml`) on `v*.*.*` tags
+- [x] Optional access key for exposing via a reverse proxy: `Access__Key` /
       `FRAMEINATOR_ACCESS_KEY`, `AccessKeyMiddleware` in Web. `?key=` once, then an HttpOnly cookie; the key stays
       in the URL so iOS home-screen links keep working. `/health` and static CSS/JS are exempt.
 - Gotcha: Web needs `<RequiresAspNetWebAssets>true</RequiresAspNetWebAssets>` or the csproj-only Docker

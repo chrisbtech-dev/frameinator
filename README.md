@@ -44,6 +44,55 @@ Then:
 > The image is currently private: `docker login ghcr.io` with a GitHub token that has `read:packages`
 > before pulling, or build it yourself with `docker compose up -d --build` from a clone of this repository.
 
+### Recommended setup
+
+Frameinator is light: one instance is plenty for every frame in the house. Measured against a test Immich with a
+1000-photo album, the load of 200 tablets on the default 30 second interval took about 2% of one CPU core and
+120 MB of memory, with photos served in under 10 ms. Flat out, it topped out at about 250 photos a second, which is
+roughly 7,000 tablets' worth, and even then Immich and the network were the limit, not Frameinator.
+
+**Server**
+
+| | Recommended |
+|---|---|
+| CPU / memory | 1 core, 256 MB is plenty (a 512 MB VM or LXC leaves room for the OS) |
+| Disk | Nothing to speak of; `/data` holds a settings file and its encryption keys |
+| Network | On the same network as Immich. Every photo passes through Frameinator (about 200 KB each) |
+| Instances | One for all your tablets. There's no need for one per frame |
+
+To cap it under Docker Compose, add this to the `frameinator` service:
+
+```yaml
+    mem_limit: 256m
+    cpus: 1
+```
+
+**Immich**
+
+- Give the frame its own Immich user and share the frame's albums with it, then make the API key as that user with
+  only `album.read`, `asset.read` and `asset.view`. The key can then only ever see what you've shared.
+- Pick albums on the setup page. With none picked, the frame shows the key user's own timeline, which is empty for a
+  user made just for the frame.
+- Leave Immich's thumbnail settings at their defaults. The frame shows Immich's preview size, which looks right on
+  tablets and keeps each photo small.
+
+**Display**
+
+- **Slide interval:** the default 30 seconds is a good place to start. Shorter is fine for the server (5 seconds is
+  the minimum); it mostly matters for how restful the frame feels.
+- **Check for new photos:** every 15 minutes (the default and the minimum) is cheap even for big albums. Use
+  **Check now** on the setup page when you've just added something and don't want to wait.
+
+**Where it runs**
+
+| You want... | Settings |
+|---|---|
+| Frames at home only (most setups) | Defaults. No access key, `/setup` works from your local network only |
+| Frames outside your home too, or HTTPS (e.g. an iCUE display) | A reverse proxy with HTTPS, an access key (`FRAMEINATOR_ACCESS_KEY`), and `FRAMEINATOR_BIND=127.0.0.1` if the proxy is on the same host. See [Behind a reverse proxy](#behind-a-reverse-proxy-eg-nginx-proxy-manager) |
+| To change settings from outside | Only with a login in front of `/setup` at the proxy, plus `Setup__AllowRemote=true` |
+
+Either way, write down the setup PIN, and back up the `frameinator-data` volume if you'd rather not set it up again.
+
 ### Setup PIN
 
 Once Frameinator is set up, changing anything on `/setup` needs the PIN, so other people on your network
