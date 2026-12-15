@@ -4,7 +4,7 @@
 
 # The SDK stage runs on the build machine's own architecture and cross-compiles for the target, so multi-arch
 # builds (amd64 + arm64) don't have to emulate the whole .NET build.
-FROM --platform=$BUILDPLATFORM mcr.microsoft.com/dotnet/sdk:10.0 AS build
+FROM --platform=$BUILDPLATFORM mcr.microsoft.com/dotnet/sdk:11.0 AS build
 ARG TARGETARCH
 WORKDIR /src
 
