@@ -30,7 +30,7 @@ RUN dotnet publish SSR_Frameinator.Web/SSR_Frameinator.Web.csproj \
     -c Release -a $TARGETARCH --no-restore -o /app /p:UseAppHost=false \
     "/p:Version=$VERSION" "/p:SourceRevisionId=$COMMIT"
 
-FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS final
+FROM mcr.microsoft.com/dotnet/aspnet:11.0 AS final
 WORKDIR /app
 
 # /data holds everything the setup page saves: settings.json (Immich address, the API key encrypted, albums,
