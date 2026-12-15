@@ -1,0 +1,48 @@
+name: Bug report
+description: Something doesn't work as expected
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting. Please don't post API keys, access keys, PINs or calendar links.
+        Security problems: report them privately instead (see SECURITY.md).
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: What you did, what you expected, and what happened instead.
+    validations:
+      required: true
+  - type: input
+    id: frameinator-version
+    attributes:
+      label: Frameinator version
+      description: Shown at the bottom of the setup page.
+    validations:
+      required: true
+  - type: input
+    id: immich-version
+    attributes:
+      label: Immich version
+    validations:
+      required: true
+  - type: input
+    id: tablet
+    attributes:
+      label: Tablet and browser
+      description: e.g. iPad Air 1, iOS 12.5, Safari (from the home screen)
+  - type: dropdown
+    id: setup
+    attributes:
+      label: How is it reached?
+      options:
+        - Home network only
+        - Through a reverse proxy
+        - Other
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: Relevant lines from `docker compose logs frameinator`. Check them for private details first.
+      render: text

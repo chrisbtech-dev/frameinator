@@ -12,13 +12,16 @@ sees your Immich address or API key.
 - Tap the left, middle or right of the screen for previous, pause and next
 - Set up from any phone or computer, with a live preview
 
+Tested with Immich v3.3. Frameinator is an independent project, not affiliated with or endorsed by Immich.
+
 ## Run it with Docker
 
-It's a single container. With Docker Compose, all you need is [`docker-compose.yml`](docker-compose.yml):
+It's a single container, for `linux/amd64` and `linux/arm64`. With Docker Compose, all you need is
+[`docker-compose.yml`](docker-compose.yml):
 
 ```bash
-git clone https://github.com/chrisbtech-dev/frameinator.git
-cd frameinator
+mkdir frameinator && cd frameinator
+curl -fsSLO https://raw.githubusercontent.com/chrisbtech-dev/frameinator/master/docker-compose.yml
 docker compose up -d
 ```
 
@@ -41,8 +44,8 @@ Then:
 3. Write down the **setup PIN** shown after saving. It's shown only once, and you'll need it to change settings later.
 4. Pick albums and adjust the display, then open `http://<your-server>:8777/` on the tablet.
 
-> The image is currently private: `docker login ghcr.io` with a GitHub token that has `read:packages`
-> before pulling, or build it yourself with `docker compose up -d --build` from a clone of this repository.
+To update, run `docker compose pull && docker compose up -d` (or pull and recreate the container); your settings
+stay in the volume. To build the image yourself instead, clone this repository and run `docker compose up -d --build`.
 
 ### Recommended setup
 
@@ -228,5 +231,13 @@ runs it under Aspire: run the AppHost from Rider/Visual Studio or `dotnet run --
 Settings are saved in `SSR_Frameinator.Web/data/` (git-ignored). In Development, `/dev/immich/*` and `/dev/pool`
 help poke at Immich and the pool. Tests: `dotnet test SSR_Frameinator.Core.Tests`.
 
-Releases: pushing a `v*.*.*` tag builds `linux/amd64` and `linux/arm64` images and publishes them to GHCR
+The tests run on every push and pull request (`.github/workflows/ci.yml`). Releases: pushing a `v*.*.*` tag
+builds `linux/amd64` and `linux/arm64` images, publishes them to GHCR and creates a GitHub release
 (`.github/workflows/docker.yml`).
+
+Bugs and ideas are welcome as [issues](https://github.com/chrisbtech-dev/frameinator/issues); see
+[CONTRIBUTING.md](CONTRIBUTING.md). Security problems: please report them privately, see [SECURITY.md](SECURITY.md).
+
+## License
+
+[MIT](LICENSE).

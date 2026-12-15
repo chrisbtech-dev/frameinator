@@ -1,0 +1,23 @@
+# Runs the tests on every push to master and every pull request.
+# Releases (images on GHCR) are built by docker.yml when a version tag is pushed.
+
+name: CI
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+      - name: Test
+        run: dotnet test SSR_Frameinator.Core.Tests/SSR_Frameinator.Core.Tests.csproj -c Release
