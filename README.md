@@ -14,6 +14,9 @@ sees your Immich address or API key.
 
 Tested with Immich v3.3. Frameinator is an independent project, not affiliated with or endorsed by Immich.
 
+For why I built it and a walkthrough of setup with screenshots, see
+[Frameinator is now open source](https://blog.chrisbtech.com/posts/frameinator-is-now-open-source) on my blog.
+
 ## Run it with Docker
 
 It's a single container, for `linux/amd64` and `linux/arm64`. With Docker Compose, all you need is
