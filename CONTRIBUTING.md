@@ -10,7 +10,7 @@ Thanks for taking a look. Frameinator is a small hobby project, so the most usef
 
 ## Building and testing
 
-You need the .NET 10 SDK.
+You need the .NET 11 SDK.
 
 ```bash
 dotnet test SSR_Frameinator.Core.Tests

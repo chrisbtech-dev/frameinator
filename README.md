@@ -225,7 +225,7 @@ with the private address, or your router's local DNS). The certificate is real, 
 
 ## Development
 
-A .NET 10 solution: `SSR_Frameinator.Web` is the app (pages, the frame's endpoints) and hosts
+A .NET 11 solution: `SSR_Frameinator.Web` is the app (pages, the frame's endpoints) and hosts
 `SSR_Frameinator.Core` (Immich client, photo pool, settings, setup PIN) in-process. `SSR_Frameinator.AppHost`
 runs it under Aspire: run the AppHost from Rider/Visual Studio or `dotnet run --project SSR_Frameinator.AppHost`.
 Settings are saved in `SSR_Frameinator.Web/data/` (git-ignored). In Development, `/dev/immich/*` and `/dev/pool`
