@@ -4,7 +4,7 @@
        SSR_Frameinator.Web. A class library, not its own web app, so the whole thing ships as one image. -->
 
   <PropertyGroup>
-    <TargetFramework>net10.0</TargetFramework>
+    <TargetFramework>net11.0</TargetFramework>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>
